@@ -1,0 +1,18 @@
+{
+  "id": "/bubutchki-keeps-time/",
+  "name": "Bubutchki Keeps Time",
+  "short_name": "Keeps Time",
+  "description": "Bubutchki the cat plans the day and tells you what comes next.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#2c5876",
+  "theme_color": "#2c5876",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
