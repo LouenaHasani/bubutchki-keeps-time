@@ -16,7 +16,7 @@ const fmt = (k, o) => Plan.day(k).toLocaleDateString("en-GB", o);
 const longDay = k => fmt(k, {weekday: "long"}) + ", " + fmt(k, {day: "numeric", month: "long"});
 const shortDay = k => fmt(k, {day: "numeric", month: "long"});
 const nearDay = k => k === today() ? "Today" : k === add(today(), 1) ? "Tomorrow" : k === add(today(), -1) ? "Yesterday" : longDay(k);
-const VERSION = "2026-12-31b", UI = "bubutchki-keeps-time-ui";
+const VERSION = "2026-12-31c", UI = "bubutchki-keeps-time-ui";
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const ui = {page: "now", date: null, month: null, eat: null, preview: null, open: null, minutes: 0, talk: [], ask: null, about: null, n: 0, ...load(UI, {})};
@@ -271,11 +271,13 @@ function head() {
   $("date").hidden = !isNow && live;
   once("small", !isNow && page !== "hello" && page !== "install", v => hero.classList.toggle("small", v));
   $("mini").hidden = isNow || !live;
+  // without a plan he lives his own day, and sleeps in
+  const his = live ? null : Words.own(n, S(), Math.max(S().wake, 480));
   if (page === "hello" || page === "install") {
     text($("hTitle"), page === "hello" ? "Hello" : standalone() ? "He lives here now" : TITLES.install);
     text($("hLede"), page === "hello" ? "Bubutchki lives on this phone now. He only needs to know what you have to do." : standalone() ? "You are already in the app." : "Four small steps, then Bubutchki has his own place between your other apps.");
     $("hClock").hidden = true;
-    scene("none", "happy", 1, "Bubutchki the cat in front of his golden timer, eyes closed and happy.");
+    if (his) scene(his.prop, his.face, 1, "Bubutchki the cat in front of his golden timer. Right now " + his.says + "."); else scene("none", "happy", 1, "Bubutchki the cat in front of his golden timer.");
     return;
   }
   if (!isNow) {
@@ -287,9 +289,9 @@ function head() {
   if (!live) {
     const first = S().papersStart, k = diff(d, first);
     text($("hTitle"), "Off until " + (k < 7 ? fmt(first, {weekday: "long"}) : shortDay(first)));
-    text($("hLede"), "Bubutchki starts on " + longDay(first) + ", at " + hm(S().wake) + ". Until then there is nothing in here for you.");
+    text($("hLede"), "Bubutchki starts on " + longDay(first) + ", at " + hm(S().wake) + ". Until then there is nothing in here for you. Right now " + his.says + ".");
     $("hClock").hidden = true;
-    scene("mug", "happy", 1, "Bubutchki the cat with a mug of coffee, eyes closed and happy.");
+    scene(his.prop, his.face, 1, "Bubutchki the cat. Right now " + his.says + ".");
     return;
   }
   const u = c.unit, left = u.end - n, f = left / (u.end - u.start);
@@ -299,7 +301,7 @@ function head() {
   text($("hUntil"), "left, until " + hm(u.end));
   once("aria", Math.ceil(left) + "|" + u.end, () => $("hClock").setAttribute("aria-label", span(Math.ceil(left)) + " left, until " + hm(u.end)));
   text($("hLede"), c.b.kind === "sleep" ? "Eight hours. Bubutchki keeps watch until " + hm(n > 720 ? world().rules(add(d, 1)).wake : c.b.end) + "." : nextLine(c, C));
-  const [prop, face] = Words.look(c.b, c.sub);
+  const [prop, face] = Words.look(c.b, c.sub, n, S());
   scene(prop, face, f, "Bubutchki the cat in front of his golden timer. " + Math.round(f * 100 / 10) * 10 + " percent of the time is left.");
 }
 function scene(prop, face, f, label) {
@@ -857,7 +859,14 @@ function addLog(w, minutes, date, note, block) {
   Feel.logged(); hop();
   toast("Written down. " + what(w) + ": " + (w === "job" ? span(world().week(date).done) + " this week." : span(world().logged(w)) + " in all."), () => Store.del("log", id));
 }
-function hop() { const h = document.querySelector(".cat .hop"), s = $("scene"); h.classList.remove("jump"); void h.getBoundingClientRect(); h.classList.add("jump"); petting = true; s.dataset.face = "happy"; shown.face = "happy"; setTimeout(() => { petting = false; h.classList.remove("jump"); }, 1700); }
+/* he jumps and closes his eyes. When he is asleep he only opens them for a moment and looks at her */
+let petted = null;
+function hop() {
+  const h = document.querySelector(".cat .hop"), s = $("scene"), asleep = s.dataset.prop === "sleep";
+  if (!asleep) { h.classList.remove("jump"); void h.getBoundingClientRect(); h.classList.add("jump"); }
+  petting = true; s.dataset.face = shown.face = asleep ? "open" : "joy";
+  clearTimeout(petted); petted = setTimeout(() => { petting = false; h.classList.remove("jump"); softly(head); }, asleep ? 3200 : 1700);
+}
 const patchDay = (d, some) => { Store.patch("days", d, some); refresh(); };
 function setPlace(d, place, more) {
   if (locked()) return;

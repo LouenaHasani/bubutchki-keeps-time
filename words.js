@@ -111,8 +111,23 @@ function line(b, C) {
   return "";
 }
 
-/* the picture for a block */
-function look(b, sub) {
+/* his own quiet day, for the times without a plan: before the start, on a rest day, in free time. n is the minute, up is when he gets up.
+   No laptop and no papers in here. What he wears or holds, his eyes, and what he is doing in words */
+function own(n, S, up) {
+  const wake = up === undefined ? S.wake : up, eat = S.dinner, bed = Math.min((S.sleep < 720 ? S.sleep + 1440 : S.sleep) - 25, 1439);
+  const l = [[0, "sleep", "sleep", "he is asleep"], ...(wake > S.wake ? [[S.wake, "sleep", "sleep", "he is sleeping in"]] : []),
+    [wake, "none", "open", "he is getting up"], [wake + 10, "bath", "open", "he is in the bath"], [wake + 40, "teeth", "open", "he is brushing his teeth"], [wake + 50, "mug", "happy", "he is having his coffee"],
+    ...[[570, "none", "happy", "he is doing nothing at all"], [600, "read", "open", "he is reading"], [660, "home", "open", "he is folding his laundry"], [690, "none", "happy", "he is doing nothing at all"], [720, "dinner", "happy", "he is having lunch"],
+      [765, "sleep", "sleep", "he is taking a nap"], [800, "travel", "open", "he is out for a walk"], [860, "mug", "happy", "he is having a cup of tea"], [900, "language", "open", "he is learning a few new words"], [930, "read", "open", "he is reading"],
+      [1005, "none", "happy", "he is doing nothing at all"], [1050, "mug", "open", "he is having a cup of tea"], [1080, "read", "open", "he is reading"]].filter(x => x[0] > wake + 80 && x[0] < eat - 10),
+    ...[[eat, "dinner", "happy", "he is having dinner"], [eat + 45, "mug", "happy", "he is having a cup of tea"], [eat + 90, "read", "open", "he is reading"]].filter(x => x[0] < bed - 10),
+    [bed - 10, "teeth", "open", "he is brushing his teeth"], [bed, "sleep", "sleep", "he is asleep"]];
+  let x = l[0]; for (const y of l) if (y[0] <= n) x = y;
+  return {prop: x[1], face: x[2], says: x[3]};
+}
+
+/* the picture for a block. "open": his eyes are open. "happy": open too, but every few seconds he closes them for a moment */
+function look(b, sub, n, S) {
   if (!b) return ["none", "open"];
   if (sub && sub.type === "pause") return ["mug", "happy"];
   switch (b.kind) {
@@ -128,7 +143,7 @@ function look(b, sub) {
     case "sleep": return ["sleep", "sleep"];
     case "land": return ["mug", "happy"];
     case "pause": return b.why === "early" ? ["appt", "open"] : ["mug", "happy"];
-    case "free": return ["none", "happy"];
+    case "free": { if (b.why === "pickup") return ["travel", "happy"]; if (n === undefined || !S) return ["none", "happy"]; const o = own(n, S); return [o.prop, o.face]; }
   }
   return ["none", "open"];
 }
@@ -145,6 +160,6 @@ function round(b, now, S) {
   return null;
 }
 
-const Words = {STEP, ROUND, PAUSE, pieces, title, line, look, round, placeWord, span, hm};
+const Words = {STEP, ROUND, PAUSE, pieces, title, line, look, own, round, placeWord, span, hm};
 if (typeof module !== "undefined" && module.exports) module.exports = Words; else root.Words = Words;
 })(typeof self !== "undefined" ? self : globalThis);

@@ -26,6 +26,8 @@ Every page also opens on a new phone with nothing in it. Then a card on top says
 
 **The way home from work:** when somebody comes with the car at a certain time (`pickup`), everything before that is public transport. He plans the early way home. Waiting for the car is a choice for one day, or for a weekday (`waitDays`): then work and papers happen at work until it comes. The rules are in `ways` in `plan.js`.
 
+**His looks** follow the day. In free time and before the start he lives his own quiet day. His eyes are open while he is awake, in calm moments he slowly closes them now and then, and when he is asleep a tap wakes him for a moment.
+
 If a page ever stumbles, the others still work, and the page offers a button that copies what happened. That text is meant for a chat with Claude.
 
 **Dinner:** every evening has four ideas, always a big salad and always something quick. A dish that was chosen is off the list until the last hand-in. The rules are in `dinners.js`, below the dishes. Sending opens the share window of the phone with a link to `recipe.html`, which only holds the name of the dish, or with a PDF that `pdf.js` writes on the phone.
@@ -35,7 +37,7 @@ If a page ever stumbles, the others still work, and the page offers a button tha
 | | |
 |---|---|
 | `plan.js` | works out the days. No page needed: `node tests/show.js 2027-01-14` prints one |
-| `words.js` | everything he says for each part of the day, and tasks in small pieces |
+| `words.js` | everything he says for each part of the day, what he looks like (`look`, and `own` for the times without a plan), and tasks in small pieces |
 | `dinners.js` | more than fifty dinners, which four of them a day gets, and the shopping list |
 | `recipe.html`, `recipe.js` | one recipe with its shopping list, to send to somebody who doesn't have the app |
 | `pdf.js` | the same recipe as a PDF. `fonts/pdf-*.ttf` and `icons/dinner.jpg` are only for that |
@@ -49,7 +51,7 @@ No build step and nothing to install. Everything is plain HTML, CSS and JavaScri
 
 ## After a change
 
-1. `node tests/plan.test.js`, `node tests/tell.test.js`, `node tests/dinners.test.js` and `node tools/check.mjs`
+1. `node tests/plan.test.js`, `node tests/tell.test.js`, `node tests/dinners.test.js`, `node tests/words.test.js` and `node tools/check.mjs`
 2. Change `VERSION` in `sw.js` and in `app.js` (the same date, with a letter for a second one that day).
 3. Push to `main`. The website follows after about a minute. The app notices the new version when it is opened again and shows a card with "Show it". What is saved on the phone stays.
 
