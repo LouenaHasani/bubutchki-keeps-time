@@ -98,7 +98,7 @@ function line(b, C) {
     case "land": return "Shoes off, tea, sit down. Nobody expects anything from you.";
     case "paper": { if (b.phase === "handin") return "PDFs, confirmation, done."; if (b.phase === "proof") return b.rounds + (b.rounds === 1 ? " round" : " rounds") + " of 20 minutes, from the first page on."; const s = C.step(b.paper, b); return s ? s.title : b.rounds + (b.rounds === 1 ? " round" : " rounds") + " of 20 minutes"; }
     case "language": return "Half an hour. Old words first, then something new, then a few sentences out loud.";
-    case "dinner": return C.dinner ? C.dinner.n : "";
+    case "dinner": return C.dinner ? C.dinner.n : "Four ideas are waiting. Tap to choose one.";
     case "home": return b.step === "start" ? "Just switch it on. Bubutchki remembers it for you." : b.step === "hang" ? "It's done. Hanging it up counts as moving." : "One thing, then it's over.";
     case "free": return b.part === "restday" ? "The papers are off limits today. Nothing is due." : b.part === "evening" ? "The day is done. This is yours." : "Nothing is waiting. You can stop looking at the clock, he does that.";
     case "sleep": return "Bubutchki keeps watch.";
@@ -130,7 +130,7 @@ function look(b, sub) {
 
 /* which round it is, for a paper block. null outside of it */
 function round(b, now, S) {
-  if (!b || b.kind !== "paper" || !b.rounds) return null;
+  if (!b || !(b.kind === "paper" || b.paper) || !b.rounds) return null;
   const R = S.round, Q = S.pause;
   for (let i = 0; i < b.rounds; i++) {
     const s = b.start + i * (R + Q);

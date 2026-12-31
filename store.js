@@ -4,12 +4,12 @@
 (() => {
 "use strict";
 const KEY = "bubutchki-keeps-time", SAFE = KEY + "-safe";
-const COLS = {papers: "papers", days: "days", appts: "appointments", log: "log", tasks: "tasks", reading: "reading", steps: "steps"};
+const COLS = {papers: "papers", days: "days", appts: "appointments", log: "log", tasks: "tasks", reading: "reading", steps: "steps", shop: "shopping"};
 const NAMES = Object.fromEntries(Object.entries(COLS).map(([k, v]) => [v, k]));
 const clean = o => JSON.parse(JSON.stringify(o));                     // drops what is undefined
 const plain = o => !!o && typeof o === "object" && !Array.isArray(o);
 const bare = d => { if (!d) return d; const {id, ...rest} = d; return rest; };
-const blank = () => ({settings: {}, papers: {}, days: {}, appts: {}, log: {}, tasks: {}, reading: {}, steps: {}});
+const blank = () => ({settings: {}, papers: {}, days: {}, appts: {}, log: {}, tasks: {}, reading: {}, steps: {}, shop: {}});
 
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 function whole(o) {
@@ -63,6 +63,8 @@ const Store = {
   /* put writes a whole document, patch some fields of it */
   put(col, id, body) { data[col] = {...data[col], [id]: {...bare(clean(body)), id}}; save(); return id; },
   patch(col, id, some) { data[col] = {...data[col], [id]: {...mix(bare(data[col][id]), some), id}}; save(); return id; },
+  /* the same as patch, but nothing on the page depends on it, so nobody is told */
+  note(col, id, some) { data[col] = {...data[col], [id]: {...mix(bare(data[col][id]), some), id}}; write(); },
   del(col, id) { const {[id]: gone, ...rest} = data[col]; data[col] = rest; save(); return gone; },
   settings(some) { data.settings = mix(data.settings, some); save(); },
   /* many changes with one way back */

@@ -4,6 +4,7 @@ A day planner with Bubutchki the cat. He plans every minute from getting up to l
 
 - The app: `https://louenahasani.github.io/bubutchki-keeps-time/`
 - Getting it on the phone: `https://louenahasani.github.io/bubutchki-keeps-time/#install`
+- One recipe with its shopping list, for whoever cooks: `https://louenahasani.github.io/bubutchki-keeps-time/recipe.html#shakshuka`
 
 It works in any browser, can be added to the home screen like an app, and works without internet.
 
@@ -15,24 +16,38 @@ It works in any browser, can be added to the home screen like an app, and works 
 
 A phone keeps the app on the home screen and the same page in the browser apart. Whoever deletes the app from the home screen deletes what is in it. That is what the page "Keep it safe" is for: it saves everything in one file and brings it back.
 
+## The pages
+
+At the bottom, on every page: Home (what is now and what comes next), Calendar (a month, and every day with its plan), Chat, Reading, Papers. In the menu at the top right, with a line that says what is behind each: Dinner, Shopping list, Work list, Set up, Keep it safe, How it works.
+
+Every page also opens on a new phone with nothing in it. Then a card on top says that the things of the person are not in there yet.
+
+**The chat** is not an AI. `tell.js` knows sentences by rules, `app.js` (part 7) does what was understood and asks for what is missing: which day, what time, how long, how far. The talk is kept on the phone (`bubutchki-keeps-time-talk`, the last 80 messages). A new kind of sentence belongs into `tell.js` (what it gives back is listed at the top) and needs an example in `tests/tell.test.js`.
+
+If a page ever stumbles, the others still work, and the page offers a button that copies what happened. That text is meant for a chat with Claude.
+
+**Dinner:** every evening has four ideas, always a big salad and always something quick. A dish that was chosen is off the list until the last hand-in. The rules are in `dinners.js`, below the dishes. Sending opens the share window of the phone with a link to `recipe.html`, which only holds the name of the dish, or with a PDF that `pdf.js` writes on the phone.
+
 ## Files
 
 | | |
 |---|---|
 | `plan.js` | works out the days. No page needed: `node tests/show.js 2027-01-14` prints one |
 | `words.js` | everything he says for each part of the day, and tasks in small pieces |
-| `dinners.js` | the dinner ideas, vegetarian and with lots of vegetables |
-| `tell.js` | understands sentences in English and German |
+| `dinners.js` | more than fifty dinners, which four of them a day gets, and the shopping list |
+| `recipe.html`, `recipe.js` | one recipe with its shopping list, to send to somebody who doesn't have the app |
+| `pdf.js` | the same recipe as a PDF. `fonts/pdf-*.ttf` and `icons/dinner.jpg` are only for that |
+| `tell.js` | understands sentences in English and German, also spoken ones and ones with typing mistakes |
 | `store.js` | saves on the phone |
 | `feel.js` | bells, vibration and his purr |
-| `app.js` | the pages, the talk with him, copies, the start |
+| `app.js` | the pages, the chat, copies, the start |
 | `sw.js` | keeps the app working without internet, and brings new versions |
 
 No build step and nothing to install. Everything is plain HTML, CSS and JavaScript.
 
 ## After a change
 
-1. `node tests/plan.test.js`, `node tests/tell.test.js` and `node tools/check.mjs`
+1. `node tests/plan.test.js`, `node tests/tell.test.js`, `node tests/dinners.test.js` and `node tools/check.mjs`
 2. Change `VERSION` in `sw.js` and in `app.js` (the same date, with a letter for a second one that day).
 3. Push to `main`. The website follows after about a minute. The app notices the new version when it is opened again and shows a card with "Show it". What is saved on the phone stays.
 
@@ -47,15 +62,16 @@ If something in the saved data has to look different from now on, let `store.js`
 | `papers/<id>` | `name, short, goal` (hours), `handIn, order, question, doc` (link), `more` (a note under the literature), `words` (other names for it, so he understands them) |
 | `steps/<id>` | `paper, title, detail` (how to begin), `kind` (`plan`, `read`, `write`, `revise`, `sources`), `hours, order, done, gone` |
 | `reading/<id>` | `paper, author, year, title, what` (which part), `minutes` (one sitting), `parts, partsRead, link, why, where, cite, rank` (the smallest is read first), `state` (`open`, `read`, or `ref`: only in the bibliography), `used` |
-| `appointments/<id>` | `title, date, start, minutes, there, back` (minutes on the way, 0 when it is online or on the spot; `back` only when it is different), `mode` (`public` or `car`), `job` (false: private), `place, note, weekly, skip` (dates left out), `until`. `clock` and `clocks` belong to the stopwatch |
-| `tasks/<id>` | `title, minutes, dread` (0 to 3), `area` (`job` or `home`), `due` (job), `date` or `every` (home, 0 is Sunday), `steps: [{t, m, done}], order, done` |
+| `appointments/<id>` | `paper` (its id, when it is time that is fixed for a paper), `title, date, start, minutes, there, back` (minutes on the way, 0 when it is online or on the spot; `back` only when it is different), `mode` (`public` or `car`), `job` (false: private), `place, note, weekly, skip` (dates left out), `until`. `clock` and `clocks` belong to the stopwatch |
+| `tasks/<id>` | `title, minutes, dread` (0 to 3), `area` (`job` or `home`), `due` (job), `date` or `every` (home, 0 is Sunday), `doneOn` (dates it is left out), `steps: [{t, m, done}], order, done` |
 | `log/<id>` | `what` (a paper's id or `job`), `date, minutes, note`. Only hours somebody wrote down. Never planned ones, never breaks |
-| `days/<date>` | `place` (`office`, `home`, `else`, `off`), `placeName, travel, modeThere, modeBack, work` (minutes), `sets` (hours for the papers), `light, dinner`. `plan` and `asked` belong to the app |
+| `days/<date>` | `place` (`office`, `home`, `else`, `off`), `placeName, travel` (minutes to that other place), `commute` (minutes to work, only when they are different on this day), `modeThere, modeBack, work` (minutes), `sets` (hours for the papers), `only` (a paper's id: the other one gets its time on other days), `light`, `wake, out, dinnerAt, sleep` (minutes since midnight, only when they are different on this day), `without` (`language`, `home`), `dinner` (a dish's id, or `order-in`, `eat-out`, `leftovers`), `again` (the dish is back on the list). `plan`, `asked`, `ideas`, `passed`, `sent` and `got` belong to the app |
+| `shopping/<id>` | `t, done`: things on the shopping list that don't belong to a dinner |
 | `settings/main` | everything that is different from `DEFAULTS` in `plan.js`, and `cook` |
 
 ## Bringing things in
 
-The app reads two kinds of files, under "Keep it safe" or pasted into "Tell him".
+The app reads two kinds of files, under "Keep it safe" or pasted into the chat.
 
 Everything, like the copies it makes itself:
 

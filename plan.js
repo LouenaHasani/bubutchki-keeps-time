@@ -8,7 +8,8 @@
 
    What decides a day:
      settings   DEFAULTS below, changed on the page "Set up"
-     day        where she is, how she gets there, work and paper time changed by hand (days/<date>)
+     day        where she is, how she gets there, work and paper time changed by hand, other times for getting up, leaving,
+                dinner and bed, and what is left out (days/<date>)
      appts      appointments with the way there and back
      log        hours she wrote down herself. Breaks never count, not for work and not for the papers
    The week's work is spread over the work days that are left, so when an appointment takes longer the other
@@ -81,7 +82,7 @@ function cleanAppt(a, S) {
     id: a.id, title: String(a.title || "Appointment"), date: a.date, start, end: Math.min(1435, start + minutes), minutes, there,
     back: a.back === undefined || a.back === null || a.back === "" ? null : Math.max(0, five(+a.back || 0)),
     modeThere: a.modeThere || a.mode || S.apptMode, modeBack: a.modeBack || a.mode || S.apptMode,
-    job: a.job !== false, place: a.place || "", note: a.note || "", weekly: !!a.weekly, until: a.until || null, skip: a.skip || [],
+    job: a.job !== false && !a.paper, paper: a.paper || null, place: a.place || "", note: a.note || "", weekly: !!a.weekly, until: a.until || null, skip: a.skip || [],
     clock: a.clock || null, clocks: a.clocks || null
   };
 }
@@ -98,6 +99,14 @@ function apptsOn(date, list, S) {
   }
   return out.sort((x, y) => x.start - y.start);
 }
+/* the rules of one day: getting up, leaving, dinner and bed can be different once. Who gets up later also leaves later */
+function rulesOf(S, r) {
+  const wake = num(r.wake, null), out = num(r.out, null), dinner = num(r.dinnerAt, null), sleep = num(r.sleep, null);
+  if (wake === null && out === null && dinner === null && sleep === null) return S;
+  return {...S, wake: wake ?? S.wake, outBy: out ?? (wake === null ? S.outBy : Math.max(wake + 30, S.outBy + wake - S.wake)), dinner: dinner ?? S.dinner, sleep: Math.min(1435, Math.max(sleep ?? S.sleep, (dinner ?? S.dinner) + 60))};
+}
+/* rounds in a time that is fixed for a paper, like "Tuesday 10 to 12" */
+const roundsOf = (a, S) => a.paper ? Math.max(1, Math.floor((a.minutes + S.pause) / (S.round + S.pause))) : 0;
 /* what an appointment takes out of the day's work */
 const credit = (a, S) => a.job ? a.minutes + (S.travelCounts ? a.there : 0) : 0;
 
@@ -120,8 +129,9 @@ function world(data, today) {
   const memo = {on: {}, job: {}, dry: {}, order: null};
 
   W.holiday = d => HOLIDAYS[d] || null;
+  W.rules = d => rulesOf(S, days[d] || {});
   W.choresOn = d => (data.chores || []).filter(c => (c.date ? c.date === d : (c.every || []).includes(dow(d))) && !(c.doneOn || []).includes(d))
-    .map(c => ({id: c.id, title: c.title, minutes: Math.max(5, five(num(c.minutes, 30))), wash: !!c.wash, hang: num(c.hang, 20)}));
+    .map(c => ({id: c.id, title: c.title, dated: !!c.date, minutes: Math.max(5, five(num(c.minutes, 30))), wash: !!c.wash, hang: num(c.hang, 20)}));
   // a weekly work meeting doesn't follow her into a day off. Anything with its own date stays, so nothing gets lost
   W.apptsOn = d => memo.on[d] || (memo.on[d] = apptsOn(d, appts, S).filter(a => !(a.weekly && a.job && (days[d] || {}).place === "off")));
   W.usualWork = d => S.workDays.includes(dow(d)) && !HOLIDAYS[d] && d >= S.papersStart;
@@ -195,7 +205,7 @@ function world(data, today) {
     if (r.light) sets = Math.floor(sets / 2);
     return sets * S.rounds;
   };
-  const roundsIn = blocks => sum(blocks, b => b.kind === "paper" && !b.skipped ? b.rounds : 0);
+  const roundsIn = blocks => sum(blocks, b => (b.kind === "paper" || (b.kind === "appt" && b.paper)) && !b.skipped ? b.rounds || 0 : 0);
   const share = () => {
     if (memo.order) return memo.order;
     memo.order = {rounds: {}, papers: {}, scale: 1};                  // set first: build() asks for it while we count
@@ -216,7 +226,7 @@ function world(data, today) {
       const n = writing(d) && !byHand ? Math.min(fit[d], Math.ceil(fit[d] * scale / S.rounds) * S.rounds) : fit[d];
       memo.order.rounds[d] = n;
       const list = [], ph = W.phases(d);
-      const live = papers.filter((p, i) => ph[i] === "write"), proof = papers.filter((p, i) => ph[i] === "proof");
+      const open = papers.filter((p, i) => ph[i] === "write"), one = open.filter(p => p.id === (days[d] || {}).only), live = one.length ? one : open, proof = papers.filter((p, i) => ph[i] === "proof");
       const sets = Math.ceil(n / S.rounds);
       if (live.length) {
         // one paper for half a day, the one that needs it most. On an even day the other one goes first
@@ -244,7 +254,7 @@ function world(data, today) {
   W.carved = (id, nowMin) => {
     let m = 0;
     for (let d = today > S.papersStart ? today : S.papersStart; d <= W.lastDay; d = add(d, 1))
-      for (const b of W.blocks(d)) if (b.kind === "paper" && !b.skipped && b.paper === id && !(d === today && nowMin !== undefined && b.end <= nowMin)) m += b.rounds * S.round;
+      for (const b of W.blocks(d)) if ((b.kind === "paper" || b.kind === "appt") && !b.skipped && b.paper === id && !(d === today && nowMin !== undefined && b.end <= nowMin)) m += (b.rounds || 0) * S.round;
     return m;
   };
   /* the blocks of a day: the ones stored for today once something changed, otherwise worked out fresh */
@@ -257,9 +267,9 @@ function world(data, today) {
   const {cook, begun, weekWork, commuteMode, apptMode, ...rules} = data.settings || {};
   const rulesKey = Object.keys(rules).sort().map(k => k + rules[k]).join();
   W.sign = d => {
-    const r = days[d] || {};
+    const r = days[d] || {}, own = [r.wake, r.out, r.dinnerAt, r.sleep].map(v => num(v, null)), without = (r.without || []).slice().sort();
     return JSON.stringify([rulesKey, W.choresOn(d).map(c => [c.id, c.minutes]), W.place(d), r.travel ?? null, num(r.work, null), num(r.sets, null), !!r.light,
-      W.apptsOn(d).map(a => [a.id, a.title, a.start, a.minutes, a.there, a.back, a.job])]);
+      W.apptsOn(d).map(a => [a.id, a.title, a.start, a.minutes, a.there, a.back, a.job, ...(a.paper ? [a.paper] : [])]), ...(own.some(v => v !== null) || without.length ? [own, without] : []), ...(r.only ? [r.only] : []), ...(num(r.commute, null) !== null ? [r.commute] : [])]);
   };
   return W;
 }
@@ -269,10 +279,10 @@ function world(data, today) {
    opt.loc      where she is then: "home", "base" (office or the other place), "out" (on the way or at an appointment)
    opt.morning  true: the morning routine is still to be done                                            */
 function build(date, W, opt = {}) {
-  const S = W.S, rec = W.days[date] || {}, place = W.place(date), again = opt.from !== undefined && opt.from !== null;
+  const rec = W.days[date] || {}, S = rulesOf(W.S, rec), without = rec.without || [], place = W.place(date), again = opt.from !== undefined && opt.from !== null;
   const past = opt.past || [], out = past.slice();
   const holiday = W.holiday(date), off = place === "off";
-  const base = place === "office" ? {name: "office", travel: S.commute} : place === "else" ? {name: "else", travel: num(rec.travel, S.commute)} : null;
+  const base = place === "office" ? {name: "office", travel: num(rec.commute, S.commute)} : place === "else" ? {name: "else", travel: num(rec.travel, S.commute)} : null;
   const modeThere = rec.modeThere || S.commuteMode, modeBack = rec.modeBack || S.commuteMode;
   let t = again ? opt.from : S.wake;
   let loc = again ? opt.loc || "home" : "home";
@@ -284,13 +294,16 @@ function build(date, W, opt = {}) {
   let jobLeft = jobTotal - sum(past, b => (b.kind === "job" || (b.kind === "appt" && b.job)) && !b.skipped ? b.end - b.start : 0)
     - sum(past, b => b.kind === "travel" && b.counts ? b.end - b.start : 0) - sum(appts, a => credit(a, S));
   jobLeft = off ? 0 : Math.max(0, five(jobLeft));
-  const roundsPast = sum(past, b => b.kind === "paper" && !b.skipped ? b.rounds : 0);
-  let roundsLeft = opt.roundsLeft !== undefined ? opt.roundsLeft : Math.max(0, (opt.rounds !== undefined ? opt.rounds : W.rounds(date)) - roundsPast);
+  const roundsPast = sum(past, b => (b.kind === "paper" || (b.kind === "appt" && b.paper)) && !b.skipped ? b.rounds || 0 : 0);
+  // a time that is fixed for a paper is part of the paper time of the day
+  let roundsLeft = Math.max(0, (opt.rounds !== undefined ? opt.rounds : W.rounds(date)) - roundsPast - sum(appts, a => roundsOf(a, S)));
   let setNo = past.filter(b => b.kind === "paper").length;
-  let dinnerDone = did("dinner"), languageDone = did("language");
+  let dinnerDone = did("dinner"), languageDone = did("language") || without.includes("language");
   const restDay = !off && W.phases(date).length > 0 && W.phases(date).every(p => p === "rest" || p === "after") && W.phases(date).includes("rest") && !jobTotal;
   const handIn = W.phases(date).includes("handin");
-  const chores = off || opt.dry || restDay ? [] : (rec.light ? [] : (W.choresOn ? W.choresOn(date) : [])).filter(c => !past.some(b => b.chore === c.id)).slice();
+  // on a free or a light day only what was put on exactly this day
+  const easy = off || restDay || rec.light || without.includes("home");
+  const chores = opt.dry || !W.choresOn ? [] : W.choresOn(date).filter(c => (c.dated || !easy) && !past.some(b => b.chore === c.id));
   let stretch = 0, setsRun = 0, jobRun = 0;
   for (const b of past) {
     if (b.kind === "job" || (b.kind === "appt" && b.job)) { stretch += b.end - b.start; jobRun++; }
@@ -404,7 +417,7 @@ function build(date, W, opt = {}) {
     if (ride > 0) push("travel", ride, {to: a.title, mode: a.modeThere, appt: a.id, way: "there", where: "way", counts: a.job && S.travelCounts});
     loc = a.there > 0 ? "out" : loc;
     if (t < a.start) push("pause", a.start - t, {why: "early", appt: a.id});
-    push("appt", Math.max(5, a.end - t), {appt: a.id, title: a.title, job: a.job, place: a.place});
+    push("appt", Math.max(5, a.end - t), {appt: a.id, title: a.title, job: a.job, place: a.place, ...(a.paper ? {paper: a.paper, rounds: roundsOf(a, S), phase: "write"} : {})});
     if (a.job) { stretch += a.minutes; jobRun++; }
     if (a.there > 0) push("notes", S.notes, {appt: a.id});
     if (a.there <= 0) { if (loc === "out") loc = "home"; return; }
@@ -490,7 +503,7 @@ function build(date, W, opt = {}) {
   /* ── the morning ── */
   if ((off || restDay) && !again) {
     // no alarm: two hours more sleep, then a slow start
-    t = Math.min(S.wake + 120, holds.length ? holds[0].h0 - 60 : 1440);
+    t = Math.max(0, Math.min(num(rec.wake, null) === null ? S.wake + 120 : S.wake, holds.length ? holds[0].h0 - 60 : 1440));
     out.push({id: "sleep-0", kind: "sleep", start: 0, end: t, where: "home"});
     push("care", 60, {step: "slow"});
   } else if (!again || opt.morning) {
@@ -498,9 +511,12 @@ function build(date, W, opt = {}) {
     // straight to the first appointment when the office is not worth it before
     const straight = h && h.a.there > 0 && (!base || h.h0 < S.outBy + base.travel + 60);
     const leave = straight && h.h0 < S.outBy + 30 ? h.h0 : base && !straight && (jobLeft > 0 || place === "else") ? S.outBy : null;
-    const list = leave !== null ? MORNING_OUT : MORNING_HOME, len = sum(list, x => x[1]);
+    // something early at home, or a time she chose herself: then the morning gets shorter, and the shower goes last
+    const must = leave !== null ? leave : h ? h.h0 : 1440, tight = again || leave === null || num(rec.wake, null) !== null, long = l => sum(l, x => x[1]);
+    let list = leave !== null ? MORNING_OUT : MORNING_HOME;
+    if (tight) for (const k of ["look", "coffee", "bag", "bath"]) if (long(list) > must - (again ? t : S.wake)) list = list.filter(x => x[0] !== k);
     if (!again) {
-      t = Math.max(0, Math.min(S.wake, leave === null ? 1440 : leave - len));
+      t = Math.max(0, Math.min(S.wake, must - long(list)));
       out.push({id: "sleep-0", kind: "sleep", start: 0, end: t, where: "home"});
     }
     for (const [step, m] of list) push("care", m, {step});
@@ -674,7 +690,7 @@ function locAt(blocks, now) {
   return b.where === "home" ? "home" : b.where === "way" || b.where === "out" ? "out" : "base";
 }
 
-const Plan = {DEFAULTS, HOLIDAYS, world, build, replan, carryOn, cut, until, delay, pull, skip, locAt, cleanAppt, apptsOn, credit, milestones,
+const Plan = {DEFAULTS, HOLIDAYS, rulesOf, world, build, replan, carryOn, cut, until, delay, pull, skip, locAt, cleanAppt, apptsOn, credit, milestones,
   key, day, add, dow, diff, monday, hm, five, toMin, span, sum, num};
 if (typeof module !== "undefined" && module.exports) module.exports = Plan; else root.Plan = Plan;
 })(typeof self !== "undefined" ? self : this);

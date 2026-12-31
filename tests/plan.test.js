@@ -54,6 +54,35 @@ for (let i = 0; i < 4000; i++) {
     sound(r, name + " again at " + P.hm(now));
   }
 }
+/* days with their own times, with things left out, and with a time that is fixed for a paper */
+for (let i = 0; i < 4000; i++) {
+  const d = P.add("2027-01-04", Math.floor(rnd() * 36)), maybe = (p, f) => rnd() < p ? f() : undefined, step = (a, b) => a + 15 * Math.floor(rnd() * ((b - a) / 15 + 1));
+  const day = JSON.parse(JSON.stringify({...pick([{}, {}, {place: "home"}, {place: "else", travel: 30}, {place: "off"}, {light: true}, {sets: 0}]), wake: maybe(.4, () => step(270, 600)), out: maybe(.3, () => step(330, 660)), dinnerAt: maybe(.4, () => step(1020, 1290)), sleep: maybe(.4, () => step(1230, 1440)), without: maybe(.4, () => pick([["language"], ["home"], ["home", "language"]]))}));
+  const appts = rnd() < .4 ? [{id: "p", title: "Paper time", date: d, start: P.hm(step(600, 1020)), minutes: pick([25, 45, 60, 90, 120]), there: 0, paper: pick(["one", "two"])}] : [];
+  const W = P.world(data({appts, days: {[d]: day}}), d), b = W.blocks(d), name = "own times " + i + " " + d + " " + JSON.stringify(day) + JSON.stringify(appts), S = W.rules(d), rest = b.some(x => x.part === "restday");
+  sound(b, name);
+  ok(kinds(b, "dinner").length === 1 && len(kinds(b, "dinner")) >= 30, name + ": dinner", show(kinds(b, "dinner")));
+  if ((day.without || []).includes("language")) ok(!kinds(b, "language").length, name + ": language left out"); else if (day.place !== "off" && !appts.length) ok(kinds(b, "language").length === 1 || S.sleep - S.wind - S.dinner < 90, name + ": language", show(b));
+  if ((day.without || []).includes("home")) ok(!kinds(b, "home").length, name + ": chores left out");
+  if (!appts.length && day.dinnerAt) { const x = kinds(b, "dinner")[0]; ok(Math.abs(x.start - day.dinnerAt) <= 30, name + ": dinner at its time", P.hm(x.start)); }
+  if (!appts.length && day.wake && day.place !== "off" && !rest) ok(b[0].kind === "sleep" && b[0].end <= day.wake && b[0].end >= Math.min(day.wake, S.outBy - 25), name + ": up at its time", P.hm(b[0].end));
+  if (day.sleep) { const x = b[b.length - 1]; ok(x.end - x.start <= 1440 - S.sleep + 30 && (x.kind !== "sleep" || x.start >= S.sleep), name + ": bed at its time", show([x])); }
+  if (appts.length) {
+    const x = b.find(y => y.appt === "p" && y.kind === "appt"); ok(x && x.start === P.toMin(appts[0].start) && x.paper === appts[0].paper && x.rounds >= 1 && !x.job, name + ": paper time at its time", JSON.stringify(x));
+    const plain = P.world(data({days: {[d]: day}}), d).blocks(d), r = l => P.sum(l, y => y.rounds || 0);
+    ok(r(b) <= Math.max(r(plain), x.rounds) + 3, name + ": the fixed time is part of the day's paper time", r(b) + " " + r(plain));
+  }
+  const now = 380 + Math.floor(rnd() * 900), at = b.find(x => x.start <= now && now < x.end);
+  if (at.kind !== "appt") sound(P.replan(d, W, now, {loc: pick(["home", "base", "out"]), to: pick([undefined, "home"]), morning: now < 600 && rnd() > .6}).blocks, name + " again at " + P.hm(now));
+  if (["wake", "out", "dinnerAt", "sleep", "without"].some(k => day[k] !== undefined)) ok(W.sign(d) !== P.world(data({appts}), d).sign(d), name + ": he notices the change");
+}
+{ // a call early in the morning at home
+  const at = (start, day) => P.world(data({appts: [{id: "c", title: "Call", date: "2027-01-13", start, minutes: 30, there: 0}], days: {"2027-01-13": day || {}}}), "2027-01-13").blocks("2027-01-13");
+  for (const [s, day] of [["7:00"], ["6:45"], ["7:15"], ["9:00", {wake: 510}], ["10:00", {wake: 585}], ["9:00", {wake: 540}], ["8:00", {place: "off", wake: 450}]]) { const b = at(s, day), x = b.find(y => y.kind === "appt"); sound(b, "early call " + s); ok(x.start === P.toMin(s) && x.end === x.start + 30, "early call at " + s + " stays at its time", show(b.slice(0, 8))); }
+  ok(at("10:00", {wake: 585})[0].end === 575, "and she only gets up as early as she has to", P.hm(at("10:00", {wake: 585})[0].end));
+  ok(at("13:00", {place: "off", wake: 540})[0].end === 540, "a day off with a chosen time to get up");
+}
+ok(P.world(data({days: {"2027-01-11": {ideas: ["a"], dinner: "b"}}}), "2027-01-11").sign("2027-01-11") === P.world(data(), "2027-01-11").sign("2027-01-11"), "choosing dinner doesn't change the plan");
 /* the stopwatch: an appointment that runs over moves the rest of the day */
 for (let i = 0; i < 1500; i++) {
   const d = pick(["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-16"]), start = 480 + Math.floor(rnd() * 80) * 5, there = pick([15, 30, 45]);
@@ -105,6 +134,18 @@ for (let i = 0; i < 4000; i++) {
   const tot = W => { let s = 0; for (let d = "2027-01-04"; d <= "2027-02-10"; d = P.add(d, 1)) s += W.rounds(d) / 3; return s; };
   console.log("hours carved out until 10 Feb: nothing logged", tot(a).toFixed(0), " 110 h logged before", tot(b).toFixed(0), " one/two", (b.carved("one") / 60).toFixed(0), (b.carved("two") / 60).toFixed(0));
   ok(tot(b) >= 90 && tot(b) <= tot(a), "lighter when ahead", tot(b));
+}
+/* a day for only one paper: the other one gets its time on other days */
+{
+  const a = P.world(data(), "2027-01-04"), all = W => [W.carved("one"), W.carved("two")];
+  for (const id of ["one", "two"]) for (const d of ["2027-01-06", "2027-01-08", "2027-01-10"]) {
+    const W = P.world(data({days: {[d]: {only: id}}}), "2027-01-04"), b = W.blocks(d);
+    sound(b, "only " + id + " " + d);
+    ok(kinds(b, "paper").length && kinds(b, "paper").every(x => x.paper === id), "only this paper on " + d, JSON.stringify(kinds(b, "paper").map(x => x.paper)));
+    ok(Math.abs(P.sum(all(W), x => x) - P.sum(all(a), x => x)) <= 60 && Math.abs(all(W)[0] - all(a)[0]) <= 360, "both still get their hours", all(W) + " / " + all(a));
+    ok(W.sign(d) !== a.sign(d), "a day that is running notices it");
+  }
+  ok(P.world(data({days: {"2027-01-06": {only: "gone"}}}), "2027-01-04").blocks("2027-01-06").some(x => x.kind === "paper"), "a paper that isn't there changes nothing");
 }
 /* a long Tuesday makes Thursday shorter */
 {

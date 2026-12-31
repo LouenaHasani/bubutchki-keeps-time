@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- One recipe with its shopping list, for whoever cooks tonight. The link says which one: recipe.html#shakshuka
+     Nothing about the people who use it is in the link or on this page. What is ticked stays on the phone that ticks it -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>What's for dinner</title>
+<meta name="description" content="A recipe for two with a shopping list to tick off. Vegetarian, and done in half an hour.">
+<meta property="og:title" content="What's for dinner">
+<meta property="og:description" content="A recipe for two with a shopping list to tick off.">
+<meta property="og:image" content="https://louenahasani.github.io/bubutchki-keeps-time/icons/dinner.jpg">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#2c5876">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="recipe">
+<a class="skip" href="#view">Skip to the recipe</a>
+<header class="plate"><div class="plate-in"><div><h1 id="title" tabindex="-1">What's for dinner</h1><p id="lead"></p></div><img src="icons/dinner.jpg" width="420" height="420" alt="Bubutchki the cat with a big bowl of salad"></div></header>
+<main id="view" class="band"></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="dinners.js"></script>
+<script src="pdf.js"></script>
+<script src="recipe.js"></script>
+</body>
+</html>
