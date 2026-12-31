@@ -1,7 +1,7 @@
 /* Keeps Bubutchki Keeps Time working without internet.
    Change VERSION whenever you change a file, here and in app.js. Then phones load all files again in the background, and the
    app shows a small card with "Show it". Until then they stay with the old version as a whole, so old and new never mix. */
-const VERSION = "bkt-2026-12-31";
+const VERSION = "bkt-2026-12-31b";
 const FILES = [
   "./", "./index.html", "./styles.css", "./plan.js", "./words.js", "./dinners.js", "./pdf.js", "./feel.js", "./store.js", "./tell.js", "./app.js", "./recipe.html", "./recipe.js",
   "./manifest.webmanifest", "./purr.mp3",

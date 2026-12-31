@@ -16,7 +16,7 @@ const fmt = (k, o) => Plan.day(k).toLocaleDateString("en-GB", o);
 const longDay = k => fmt(k, {weekday: "long"}) + ", " + fmt(k, {day: "numeric", month: "long"});
 const shortDay = k => fmt(k, {day: "numeric", month: "long"});
 const nearDay = k => k === today() ? "Today" : k === add(today(), 1) ? "Tomorrow" : k === add(today(), -1) ? "Yesterday" : longDay(k);
-const VERSION = "2026-12-31", UI = "bubutchki-keeps-time-ui";
+const VERSION = "2026-12-31b", UI = "bubutchki-keeps-time-ui";
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const ui = {page: "now", date: null, month: null, eat: null, preview: null, open: null, minutes: 0, talk: [], ask: null, about: null, n: 0, ...load(UI, {})};
@@ -337,7 +337,7 @@ function notices() {
   if (ui.update) h += '<div class="card" data-k="update"><p><b>There is a new version of Bubutchki.</b> It takes a second, and nothing of yours changes.</p><div class="acts tight">' + btn("Show it", "update", null, "slim gold") + "</div></div>";
   return h;
 }
-const afterList = (c, C, count) => '<ol class="next">' + list(c.blocks.slice(c.i + 1).filter(b => b.end - b.start >= 5).slice(0, count), b => "<li><span class=\"t\">" + hm(b.start) + "</span><span>" + esc(Words.title(b, C)) + "<small>" + span(b.end - b.start) + (b.kind === "paper" ? ", " + b.rounds + (b.rounds === 1 ? " round" : " rounds") : "") + "</small></span></li>") + "</ol>";
+const afterList = (c, C, count) => '<ol class="next">' + list(c.blocks.slice(c.i + 1).filter(b => b.end - b.start >= 5).slice(0, count), b => "<li><span class=\"t\">" + hm(b.start) + "</span><span>" + esc(Words.title(b, C)) + "<small>" + span(b.end - b.start) + (b.kind === "paper" ? ", " + b.rounds + (b.rounds === 1 ? " round" : " rounds") : b.kind === "travel" ? b.mode === "public" ? ", public transport" : ", by car" : "") + "</small></span></li>") + "</ol>";
 
 const PAGES = {
   now() {
@@ -346,7 +346,7 @@ const PAGES = {
       return notices() + '<div class="wrap"><div class="card key"><h2>Nothing to do yet</h2><p>If you are curious, walk through ' + d + " with him and see what he says at which time.</p><div class=\"acts\">" + btn("Walk through " + d, "preview", first, "gold big") + btn("Open the calendar", "go", "calendar") + "</div></div>" + eatCard(eatDay()) + '<div class="card"><h2>Only if you feel like it</h2><p>Hours you already put into the papers count too. Write them down once, a rough guess is fine.</p><div class="acts">' + btn("Write down earlier hours", "log", "early") + "</div></div></div>";
     }
     const c = current(), C = ctx(today()), eating = c.b.kind === "dinner" || c.blocks.some(b => b.kind === "dinner" && b.end <= c.n) || c.b.kind === "sleep";
-    return notices() + '<div class="wide two"><div>' + rightNow(c, C) + '</div><div><div class="card" data-k="after"><h2>After this</h2>' + afterList(c, C, 5) + '<div class="acts">' + btn("The whole day", "today") + "</div></div>" + whereCard(c) + (eating || ui.preview ? "" : eatCard(today())) + weekLine() + "</div></div>";
+    return notices() + '<div class="wide two"><div>' + rightNow(c, C) + '</div><div><div class="card" data-k="after"><h2>After this</h2>' + afterList(c, C, 5) + '<div class="acts">' + btn("The whole day", "today") + "</div></div>" + (whereCard(c) || wayCard(c)) + (eating || ui.preview ? "" : eatCard(today())) + weekLine() + "</div></div>";
   },
   /* a month to tap through. How long the bar of a day is says how much is on it */
   calendar() {
@@ -360,6 +360,7 @@ const PAGES = {
   day() {
     const d = ui.date || firstDay(), W = world(), C = ctx(d), isToday = d === today() && started(), blocks = isToday ? blocksNow() : W.blocks(d), n = nowMin(), r = rec(d);
     LEDE.day = "";
+    const ways = W.ways(d), ride = to => blocks.find(b => b.kind === "travel" && b.to === to && !b.appt), back = ride("home"), there = ride("base"), CAR = [["car", "Car"], ["public", "Public transport"]];
     const place = W.place(d), hol = W.holiday(d), over = d < today(), alive = lives(d);
     let h = notices() + '<div class="wrap"><div class="acts tight back"><a class="btn slim soft" href="#calendar" data-act="month" data-arg="' + monthOf(d) + '">' + icon("left") + esc(fmt(d, {month: "long"})) + "</a></div>" + weekDays(d)
       + '<div class="daynav"><button type="button" class="btn soft" id="prev" data-act="day" data-arg="' + add(d, -1) + '" aria-label="The day before">' + icon("left") + "</button><h2>" + esc(nearDay(d) === longDay(d) ? fmt(d, {weekday: "long"}) : nearDay(d)) + "<small>" + esc(alive ? inShort(d) : "nothing planned yet") + (hol ? "<br>" + esc(hol) + ", shops are closed" : "") + '</small></h2><button type="button" class="btn soft" id="nxt" data-act="day" data-arg="' + add(d, 1) + '" aria-label="The day after">' + icon("right") + "</button></div>";
@@ -369,10 +370,10 @@ const PAGES = {
     if (place !== "off" || blocks.some(b => b.kind === "appt")) h += strip(blocks);
     if (!over) h += '<div class="acts tight" style="margin:12px 0 4px">' + btn(icon("plus") + "Add something", "addto", d, "gold slim") + (isToday && !ui.preview ? btn("Plan the rest again", "again", null, "soft slim") : "") + '</div><details id="fine" class="fine"' + (ui.fine === d ? " open" : "") + '><summary class="link">Change this day</summary><div class="card">' + chips("place", d === today() ? "Where are you today?" : "Where are you on this day?", [["office", "At work"], ["home", "At home"], ["else", "Somewhere else"], ["off", "Day off"]], place, "place")
       + (place === "else" ? '<div class="pair">' + field("placeName", "Where is that?", input("placeName", "text", r.placeName || "", 'data-change="placeName" placeholder="the library"')) + field("travel", "Minutes to get there", input("travel", "number", num(r.travel, W.S.commute), 'min="0" max="240" step="5" inputmode="numeric" data-change="travel"')) + "</div>" : "")
-      + (place === "off" ? "" : '<div class="duo">' + (place === "office" || place === "else" ? chips("modeThere", "The way there", [["car", "Car"], ["public", "Public transport"]], r.modeThere || W.S.commuteMode, "mode") + chips("modeBack", "The way back", [["car", "Car"], ["public", "Public transport"]], r.modeBack || W.S.commuteMode, "mode") : "")
+      + (place === "off" ? "" : '<div class="duo">' + (place === "office" || place === "else" ? chips("modeThere", "The way there", CAR, r.modeThere || (there || ways.workBy(W.rules(d).outBy)).mode, "mode") + chips("modeBack", "The way home", ways.pick === null ? CAR : [["public", "Public transport"], ["car", "Picked up at " + hm(ways.pick)]], r.modeBack || (back || ways.homeBy(720)).mode, "mode") : "")
         + stepper("Work, without breaks", "work", span(isToday && cur ? cur.job : W.jobFor(d)), -30, 30) + stepper("Papers, real hours", "sets", span(Plan.sum(blocks, b => b.kind === "paper" ? b.rounds * W.S.round : 0)), -1, 1) + "</div>")
-      + '<div class="pair" style="margin-top:14px">' + list([["wake", "Up at", W.rules(d).wake], ["out", "Out of the door by", W.rules(d).outBy], ["dinnerAt", "Dinner around", W.rules(d).dinner], ["sleep", "Asleep at", W.rules(d).sleep]].filter(x => place !== "off" || x[0] !== "out"), ([k, l, v]) => field("dt-" + k, l, input("dt-" + k, "time", hhmm(v), 'data-change="daytime" data-key="' + k + '"'))) + "</div>"
-      + toggle("Make this day lighter", "light", r.light) + (["work", "sets", "wake", "out", "dinnerAt", "sleep"].some(k => num(r[k], null) !== null) || (r.without || []).length || r.only || num(r.commute, null) !== null ? '<button type="button" class="link" data-act="auto">Let Bubutchki decide again</button>' : "") + "</div></details>";
+      + '<div class="pair" style="margin-top:14px">' + list([["wake", "Up at", W.rules(d).wake], ["out", "Out of the door by", W.rules(d).outBy], ...(back && ["office", "else"].includes(place) ? [back.pickup ? ["pickup", "Picked up at", ways.pick] : ["leave", place === "office" ? "Leave work at" : "Leave there at", back.start]] : []), ["dinnerAt", "Dinner around", W.rules(d).dinner], ["sleep", "Asleep at", W.rules(d).sleep]].filter(x => place !== "off" || x[0] !== "out"), ([k, l, v]) => field("dt-" + k, l, input("dt-" + k, "time", hhmm(v), 'data-change="daytime" data-key="' + k + '"'))) + "</div>"
+      + toggle("Make this day lighter", "light", r.light) + (["work", "sets", "wake", "out", "dinnerAt", "sleep", "commute", "pickup", "leave"].some(k => num(r[k], null) !== null) || (r.without || []).length || r.only || r.own || r.modeThere || r.modeBack ? '<button type="button" class="link" data-act="auto">Let Bubutchki decide again</button>' : "") + "</div></details>";
     const gone = isToday ? blocks.filter(b => b.end <= n && b.kind !== "sleep") : [];
     if (gone.length > 1) h += '<details id="gone-' + d + '"><summary class="link">Earlier, ' + hm(gone[0].start) + " to " + hm(gone[gone.length - 1].end) + "</summary>" + dayList(gone, C, isToday, n, d) + "</details>";
     h += dayList(blocks.filter(b => !(gone.length > 1 && gone.includes(b))), C, isToday, n, d);
@@ -465,7 +466,7 @@ const PAGES = {
   setup() {
     const s = S(), t = (id, label, key, hint) => field(id, label, input(id, "time", hhmm(s[key]), 'data-change="time" data-key="' + key + '"'), hint), m = (id, label, key, max, hint, div) => field(id, label, input(id, "number", s[key] / (div || 1), 'min="0" max="' + max + '" step="' + (div ? 0.5 : 5) + '" inputmode="decimal" data-change="number" data-key="' + key + '" data-div="' + (div || 1) + '"'), hint);
     let h = notices() + '<div class="wrap"><section class="card"><h2>Your day</h2><div class="pair">' + t("s-wake", "Up at", "wake") + t("s-out", "Out of the door by", "outBy") + t("s-dinner", "Dinner around", "dinner") + t("s-sleep", "Asleep at", "sleep") + "</div>" + field("s-cook", "Who cooks dinner?", input("s-cook", "text", s.cook || "", 'data-change="textset" data-key="cook"')) + '<div class="pair">' + m("s-lang", "Language, minutes", "language", 120) + m("s-din", "Dinner, minutes", "dinnerLen", 120) + "</div></section>";
-    h += '<section class="card"><h2>Work</h2><fieldset><legend>Days you usually work</legend><div class="chips">' + list([1, 2, 3, 4, 5, 6, 0], d => '<label><input type="checkbox" id="wd-' + d + '" value="' + d + '" data-change="workday"' + (s.workDays.includes(d) ? " checked" : "") + ">" + fmt(add("2027-01-03", d), {weekday: "long"}) + "</label>") + '</div></fieldset><div class="pair">' + m("s-week", "Hours a week, without breaks", "workWeek", 60, "", 60) + m("s-stretch", "Hours in one go at most", "workStretch", 10, "", 60) + m("s-way", "Minutes to work", "commute", 240) + "</div>" + chips("s-mode", "Usually you get there by", [["car", "Car"], ["public", "Public transport"]], s.commuteMode, "commuteMode") + toggle("The way to a work appointment counts as work", "setting", s.travelCounts, "travelCounts") + "</section>";
+    h += '<section class="card"><h2>Work</h2><fieldset><legend>Days you usually work</legend><div class="chips">' + list([1, 2, 3, 4, 5, 6, 0], d => '<label><input type="checkbox" id="wd-' + d + '" value="' + d + '" data-change="workday"' + (s.workDays.includes(d) ? " checked" : "") + ">" + fmt(add("2027-01-03", d), {weekday: "long"}) + "</label>") + '</div></fieldset><div class="pair">' + m("s-week", "Hours a week, without breaks", "workWeek", 60, "", 60) + m("s-stretch", "Hours in one go at most", "workStretch", 10, "", 60) + "</div>" + '<div class="pair">' + m("s-way", "Minutes to work by car", "commute", 240) + field("s-bus", "Minutes by public transport", input("s-bus", "number", num(s.commutePublic, s.commute), 'min="0" max="240" step="5" inputmode="numeric" data-change="number" data-key="commutePublic" data-div="1"')) + "</div>" + chips("s-mode", "Usually you get there by", [["car", "Car"], ["public", "Public transport"]], s.commuteMode, "commuteMode") + field("s-pick", "Somebody picks you up from work at", input("s-pick", "time", num(s.pickup, null) === null ? "" : hhmm(s.pickup), 'data-change="pickup"'), "Before that time he plans public transport. Leave it empty when nobody picks you up.") + (num(s.pickup, null) === null ? "" : '<fieldset><legend>Days you always wait for that</legend><div class="chips">' + list([1, 2, 3, 4, 5, 6, 0].filter(d => s.workDays.includes(d) || (s.waitDays || []).includes(d)), d => '<label><input type="checkbox" id="wt-' + d + '" value="' + d + '" data-change="waitday"' + ((s.waitDays || []).includes(d) ? " checked" : "") + ">" + fmt(add("2027-01-03", d), {weekday: "long"}) + "</label>") + '</div><p class="hint">On the other days he plans the early way home. You can also choose it for one day.</p></fieldset>') + toggle("The way to a work appointment counts as work", "setting", s.travelCounts, "travelCounts") + "</section>";
     h += '<section class="card"><h2>Papers</h2>' + list(papers(), p => '<div class="pair" data-k="sp-' + esc(p.id) + '">' + field("pn-" + p.id, "Name", input("pn-" + p.id, "text", p.name, 'data-change="paper" data-id="' + esc(p.id) + '" data-key="name"')) + field("ph-" + p.id, "Hand-in", input("ph-" + p.id, "date", p.handIn, 'data-change="paper" data-id="' + esc(p.id) + '" data-key="handIn"')) + field("pg-" + p.id, "Hours it needs", input("pg-" + p.id, "number", num(p.goal, 100), 'min="1" max="999" data-change="paper" data-id="' + esc(p.id) + '" data-key="goal"')) + "</div>") + '<div class="pair">' + field("s-stop", "Finished how many days before the hand-in?", input("s-stop", "number", s.stopBefore, 'min="0" max="21" data-change="number" data-key="stopBefore" data-div="1"')) + field("s-start", "Start on", input("s-start", "date", s.papersStart, 'data-change="textset" data-key="papersStart"')) + "</div>" + (papers().length < 2 ? '<div class="acts">' + btn("Add a paper", "newpaper") + "</div>" : "") + "</section>";
     return h + "</div>";
   },
@@ -476,9 +477,10 @@ const PAGES = {
       ["The chat", ["The cat button at the bottom opens the chat. Say it in your own words: Thursday at 10, dentist. He puts it on that day and moves the rest. If something is missing, he asks: which day, what time, how long, how far.", "You can change things there too. Move the dentist to Friday. It takes two hours. I'm at home tomorrow. Get up at 7 on Saturday. No papers today. Cancel it.", "Say what is going on: I'm done. I need a break. Ten more minutes. I'm finished with work. It's 15:20, plan again.", "You can ask as well: What's on Friday? How does next week look? When do I have to leave? Something with eggs tonight. What do we need to buy?", "He understands English and German, and you can speak with the microphone on the keyboard. It isn't Claude. It is built into the app, works without internet, and nothing you write leaves this phone."]],
       ["The calendar", ["Every day has a bar. The longer it is, the more is on that day. Tap a day, and you see how it is planned, from getting up to going to sleep.", "On the page of a day you can add something, or change where you are, how much you work and when you get up."]],
       ["When the day goes differently", ["Ten more minutes moves the next things and makes the next break shorter. Appointments stay where they are.", "Plan again from now is for bigger changes. Everything before that is over, and he asks where you are and plans the rest. In the chat you can write: it's 15:20, plan again.", "Something came up puts an appointment into the day right now."]],
+      ["The way home", ["Tell him in the chat when you get picked up from work: I get picked up at 18:00. Before that it's public transport, 50 minutes. From then on he knows both ways.", "He plans the early way home, with something to read. When you'd rather wait for the car, tap it on Home, or say: picked up on Thursday. Then work and papers happen at work until the car comes. If it is the same every week, say: on Mondays I wait for the car.", "Leaving at another time works too: I leave work at 15:00."]],
       ["The stopwatch", ["Every appointment has one button that changes with you: I'm leaving now, it's starting, it's over, I'm back. If it takes longer than planned, the rest of the day moves while the clock is still running.", "Time you spend on work appointments counts towards your " + span(s.workWeek) + " a week, so your other days get shorter."]],
       ["Hours", ["He plans, you write down. After each paper block he asks how much you really worked. Nothing is counted by itself, and breaks never count, not for the papers and not for work.", "One book on the pile is ten hours."]],
-      ["Reading", ["The reading list has its own page and waits until you have a moment. In the car he leaves you alone. When you take public transport, change the ride to public transport and the next text shows up there.", "New literature can go to the top or to the end, and every text can move up or down."]],
+      ["Reading", ["The reading list has its own page and waits until you have a moment. In the car he leaves you alone. On public transport the next text shows up.", "New literature can go to the top or to the end, and every text can move up or down."]],
       ["Dinner", ["Every evening has four ideas: always one big salad, always something quick. Tap the one you want. Then it's off the list until the papers are handed in, so you never get the same again.", "One button sends it to the person who cooks. They get a link with the recipe and a shopping list to tick off, and don't need the app for it. The same thing also exists as a PDF.", "Ordering in, eating out and leftovers never use up a dish."]],
       ["Where your things are", ["Only on this phone, inside this app. There is no account, and nobody else can see them, not even Claude.", "That also means: if you delete the app from your screen, everything in it is gone. Under Keep it safe you can save a copy, and bring it back later or on another phone.", "When Claude makes something for him in a chat, it comes in there too, as a file or pasted."]],
       ["With a screen reader", ["Every page starts at its title, and every part has a heading. The seconds are not read out. When the next thing begins, you hear what it is."]]
@@ -561,6 +563,17 @@ function whereCard(c) {
   const l = [["office", "At work"], ["home", "At home"], ["else", "Somewhere else"], ["off", "Day off"]], here = l.find(x => x[0] === p) || l[1];
   return '<section class="card" data-k="where"><h2>Where are you today?</h2><p>He planned the day like this: ' + here[1].toLowerCase() + '.</p><div class="moves">' + btn("Yes, " + here[1].toLowerCase(), "where", "ok", "slim gold") + list(l.filter(x => x !== here), ([v, x]) => btn(x, "where", v, "slim")) + "</div></section>";
 }
+/* the way home from work: when, how, and when she is there */
+function wayLine(d) {
+  const n = d === today() && started() ? nowMin() : -1, b = dayBlocks(d).find(x => x.kind === "travel" && x.to === "home" && x.end > n);
+  return !b ? "" : (b.pickup ? "You get picked up at " + hm(b.start) + " and are" : (b.mode === "public" ? "Public transport at " : "By car at ") + hm(b.start) + ", and you are") + " at home at " + hm(b.end) + ".";
+}
+/* on a work day the other way home is one tap away */
+function wayCard(c) {
+  const d = today(), w = world().ways(d), b = c.blocks.find(x => x.kind === "travel" && x.to === "home" && !x.appt && x.start > c.n);
+  if (ui.preview || w.pick === null || !b || c.b.kind === "sleep") return "";
+  return '<section class="card" data-k="way"><h2>The way home</h2><p>' + esc(wayLine(d)) + (b.pickup || !queue().length ? "" : " With something to read.") + '</p><div class="moves">' + (b.pickup ? btn("I'd rather go earlier", "wayhome", "public", "slim") : btn("Wait and get picked up at " + hm(w.pick), "wayhome", "car", "slim")) + "</div></section>";
+}
 /* dinner on the first page: four names to tap, or the chosen one with the button to send it */
 function eatCard(d) {
   const x = dinnerFor(d);
@@ -598,7 +611,7 @@ function rowMore(b, C, isToday, past, now, d) {
   let h = '<p class="hint">' + hm(b.start) + " to " + hm(b.end) + "</p>";
   if (line && ["pause", "care", "wind", "sleep"].includes(b.kind)) h += "<p>" + esc(line) + "</p>";
   if (b.paper && b.rounds) h += "<p>" + roundTimes(b).map((r, i) => "Round " + (i + 1) + ": " + r).join("<br>") + "</p>";
-  if (b.kind === "travel" && !past) h += chips("ride-" + b.id, "This ride is by", [["car", "Car"], ["public", "Public transport"]], b.mode, "ride");
+  if (b.kind === "travel" && !past) { const w = world().ways(d); h += chips("ride-" + b.id, "This ride is by", w.pick !== null && b.to === "home" && !b.appt && !now ? [["public", "Public transport"], ["car", "Picked up at " + hm(w.pick)]] : [["car", "Car"], ["public", "Public transport"]], b.mode, "ride"); }
   if (b.kind === "dinner") {
     if (C.dinner && !C.dinner.none) h += recipe(C.dinner), a.push(btn(rec(d).sent ? "Send it again" : "Send it to " + esc(cook()), "sendeat", d, "slim gold"));
     a.push(btn(C.dinner ? "Something else" : "Choose one of four ideas", "eatday", d, C.dinner ? "slim" : "slim gold"));
@@ -862,6 +875,12 @@ const lateBy = m => {
   return {blocks: r, how};
 };
 function rideMode(d, block, mode) {
+  // she is on her way home already: only this ride is different, nobody has to wait for a car any more
+  if (d === today() && block && block.id && !block.appt && block.to === "home" && world().ways(d).pick !== null && block.start <= nowMin() && cur && cur.date === d) {
+    cur = {...cur, blocks: cur.blocks.map(b => b.id === block.id ? {...b, mode, pickup: undefined} : b)};
+    if (cur.stored) store(); else keep(UI + "-day", cur);
+    return;
+  }
   // block null: the way to work and back of that day
   if (!block || !block.appt) Store.patch("days", d, block ? (block.to === "home" ? {modeBack: mode} : {modeThere: mode}) : {modeThere: mode, modeBack: mode});
   else Store.patch("appts", block.appt, block.way === "there" ? {modeThere: mode} : {modeBack: mode});
@@ -952,9 +971,10 @@ const ACT = {
   work(a) { const d = ui.date || firstDay(); if (locked()) return; const now = d === today() && cur && started() ? cur.job : world().jobFor(d); patchDay(d, {work: Math.max(0, Math.min(600, five(Math.round(now / 30) * 30 + +a)))}); },
   sets(a) { const d = ui.date || firstDay(); if (locked()) return; const n = Math.round(Plan.sum(d === today() && started() ? blocksNow() : world().blocks(d), b => b.kind === "paper" ? b.rounds : 0) / 3); patchDay(d, {sets: Math.max(0, Math.min(9, n + +a))}); },
   light() { const d = ui.date || firstDay(); if (!locked()) patchDay(d, {light: !rec(d).light}); },
-  auto() { const d = ui.date || firstDay(); patchDay(d, {work: undefined, sets: undefined, light: undefined, wake: undefined, out: undefined, dinnerAt: undefined, sleep: undefined, without: undefined, only: undefined, commute: undefined}); },
+  auto() { const d = ui.date || firstDay(); patchDay(d, {work: undefined, sets: undefined, light: undefined, wake: undefined, out: undefined, dinnerAt: undefined, sleep: undefined, without: undefined, only: undefined, commute: undefined, pickup: undefined, leave: undefined, own: undefined, modeThere: undefined, modeBack: undefined}); },
   giveday(a) { const [d, m] = a.split(":"); patchDay(d, {work: +m}); toast(fmt(d, {weekday: "long"}) + " takes " + span(+m) + "."); },
   lessweek(a) { const [m, x] = a.split(":"), was = Store.data.settings.weekWork; Store.settings({weekWork: {...(was || {}), [m]: +x}}); refresh(); toast("This week has " + span(+x) + " of work then.", () => Store.settings({weekWork: was})); },
+  wayhome(v) { if (locked()) return; const s = snapDay(); patchDay(today(), {modeBack: v, leave: undefined}); toast(wayLine(today()) || "The day is planned again.", () => Store.back(s)); },
   setsFree(a) { Store.settings({setsFree: Math.max(0, Math.min(9, S().setsFree + +a))}); refresh(); },
   setsWork(a) { Store.settings({setsWork: Math.max(0, Math.min(5, S().setsWork + +a))}); refresh(); },
   evenings() { Store.settings({evenings: !S().evenings}); refresh(); },
@@ -1016,7 +1036,7 @@ function moveRead(a, by) { const q = queue(), i = q.findIndex(r => r.id === a), 
 function finish(id, began, now, saveClock) {
   const x = world().apptsOn(today()).find(a => a.id === id), blocks = blocksNow(), b = blocks.find(y => y.kind === "appt" && y.appt === id);
   const start = Math.min(began ?? (b ? b.start : now - 30), now - 1), W = world(), place = W.place(today());
-  const there = x ? x.there : 0, base = place === "office" ? num(rec(today()).commute, S().commute) : place === "else" ? num(rec(today()).travel, S().commute) : 0;
+  const there = x ? x.there : 0, w = place === "office" || place === "else" ? W.ways(today()) : null, base = !w ? 0 : w.pick !== null && x && x.modeBack === "public" ? w.bus : w.car;
   const left = cur.job - Plan.sum(Plan.until(blocks, id, start, now), y => (y.kind === "job" || (y.kind === "appt" && y.job)) ? y.end - y.start : 0);
   ui.after = (dest, min) => {
     const typed = $("fin") ? toMin($("fin").value) : null, end = typed !== null && typed > start && typed < now ? typed : now;
@@ -1063,12 +1083,14 @@ const FORM = {
   }
 };
 const CHANGE = {
-  daytime(v, el) { const m = toMin(v), d = ui.date || firstDay(); if (m === null || locked()) return; patchDay(d, {[el.dataset.key]: m}); toast(nearDay(d) + " is planned again."); },
+  daytime(v, el) { const m = toMin(v), d = ui.date || firstDay(), k = el.dataset.key; if (m === null || locked()) return; patchDay(d, {[k]: m, ...(k === "pickup" ? {modeBack: "car"} : k === "leave" && rec(d).modeBack === "car" ? {modeBack: undefined} : {})}); toast(nearDay(d) + " is planned again."); },
   got(v, el) { for (const x of v.split("||")) { const i = x.indexOf("|"), d = x.slice(0, i), raw = x.slice(i + 1), l = new Set(rec(d).got || []); if (el.checked) l.add(raw); else l.delete(raw); Store.patch("days", d, {got: [...l]}); } refresh(); Feel.tap(); },
   own(v, el) { Store.patch("shop", v, {done: el.checked || undefined}); refresh(); Feel.tap(); },
   place: v => { const d = ui.date || firstDay(); setPlace(d, v); },
   placeName: v => patchDay(ui.date || firstDay(), {placeName: v}), travel: v => patchDay(ui.date || firstDay(), {travel: Math.max(0, +v || 0)}),
-  mode(v, el) { if (locked()) return; const d = ui.date || firstDay(), back = el.name === "modeBack"; const bl = d === today() && started() ? blocksNow() : world().blocks(d), b = bl.find(x => x.kind === "travel" && !x.appt && (back ? x.to === "home" : x.to === "base")); rideMode(d, b || {to: back ? "home" : "base"}, v); refresh(); },
+  mode(v, el) { if (locked()) return; const d = ui.date || firstDay(), back = el.name === "modeBack"; const bl = d === today() && started() ? blocksNow() : world().blocks(d), b = bl.find(x => x.kind === "travel" && !x.appt && (back ? x.to === "home" : x.to === "base")); if (back && world().ways(d).pick !== null) { patchDay(d, {modeBack: v, leave: undefined}); toast(wayLine(d) || nearDay(d) + " is planned again."); return; } rideMode(d, b || {to: back ? "home" : "base"}, v); refresh(); },
+  waitday(v, el) { const l = new Set(S().waitDays || []); if (el.checked) l.add(+v); else l.delete(+v); Store.settings({waitDays: [...l].sort()}); refresh(); toast("Changed. These days are planned again."); },
+  pickup(v) { Store.settings({pickup: toMin(v) ?? undefined}); refresh(); toast("Changed. Every work day is planned again."); },
   ride(v, el) { const id = el.name.slice(5), d = ui.date || firstDay(), b = (d === today() && started() ? blocksNow() : world().blocks(d)).find(x => x.id === id); if (b && !locked()) { rideMode(d, b, v); refresh(); } },
   step(v, el) { Store.patch("steps", v, {done: el.checked ? today() : undefined, doneAt: el.checked ? Date.now() : undefined}); refresh(); if (el.checked) Feel.tap(); },
   substep(v, el) { const t = Store.one("tasks", el.dataset.id); Store.patch("tasks", el.dataset.id, {steps: t.steps.map((s, i) => i === +v ? {...s, done: el.checked || undefined} : s)}); refresh(); Feel.tap(); },
@@ -1119,7 +1141,7 @@ const down = () => { if (ui.page === "chat") window.scrollTo(0, document.documen
 /* he says something and it is shown at once */
 function reacts(list, mine) { hush(); if (mine) post({me: mine}); for (const m of [].concat(list)) if (m) post(m); refresh(); keepTalk(); down(); }
 
-const HINT = {work: "4 hours", title: "Dentist", date: "Friday", start: "At 3", minutes: "One hour", there: "20 minutes", late: "20 minutes", wake: "At 8"};
+const HINT = {pickup: "At 18:00", leave: "At 15:00", bus: "45 minutes", work: "4 hours", title: "Dentist", date: "Friday", start: "At 3", minutes: "One hour", there: "20 minutes", late: "20 minutes", wake: "At 8"};
 const alive = () => started() && !empty() && current().b.kind !== "sleep";
 /* sentences that are only a question or the beginning of one, so nothing happens by accident */
 const examples = () => ["Add something", "Change something", "What's on " + fmt(firstDay(), {weekday: "long"}) + "?", "What's for dinner?", "What can I say?"];
@@ -1174,7 +1196,39 @@ function act(actions) {
       const some = {place: a.place}; if (a.placeName) some.placeName = String(a.placeName).slice(0, 80);
       here(some, ({office: "At work", home: "At home", else: "At " + (some.placeName || "another place"), off: "Day off"})[a.place] + ". The day is planned again.");
     } else if (a.do === "mode" && d && ["car", "public"].includes(a.mode)) {
-      hold("days", d); rideMode(d, null, a.mode); done.push({t: longDay(d), d: a.mode === "car" ? "By car, nothing to read." : "Public transport. The next text waits for you on the way."}); out.day = d;
+      hold("days", d);
+      if (a.own && a.mode === "car") Store.patch("days", d, {own: true, modeThere: undefined, modeBack: undefined}); else { if (rec(d).own) Store.patch("days", d, {own: undefined}); rideMode(d, null, a.mode); }
+      anew();
+      done.push({t: longDay(d), d: (a.own ? "You have the car. " : a.mode === "car" ? "By car, nothing to read. " : "Public transport both ways. The next text waits for you. ") + (world().ways(d).pick === null && !a.own ? "" : wayLine(d))}); out.day = d;
+    } else if (a.do === "ride" && d && ["car", "public"].includes(a.mode)) {
+      // picked up, or not: only the way home
+      const usual = num(S().pickup, null), at = num(a.at, null) !== null ? Math.max(0, Math.min(1380, five(+a.at))) : num(rec(d).pickup, usual), W = world();
+      here(a.mode === "car" ? {modeBack: "car", pickup: at === usual && W.place(d) === "office" ? undefined : at, leave: undefined, own: undefined} : {modeBack: "public", pickup: undefined, own: undefined}, () => (wayLine(d) || "There is no way home left on this day.") + (a.mode === "car" ? " Until then everything happens at work." : queue().length ? " The next text waits for you on the way." : ""));
+    } else if (a.do === "leave" && d && num(a.at, null) !== null) {
+      here({leave: Math.max(0, Math.min(1380, five(+a.at))), modeBack: a.mode === "public" ? "public" : rec(d).modeBack === "car" ? undefined : rec(d).modeBack}, () => (wayLine(d) || "There is no way home left on this day.") + " The rest is planned around it.");
+    } else if (a.do === "always") {
+      // not only for one day
+      const some = {}, m = k => num(a[k], null) === null ? null : Math.max(0, Math.min(1435, five(+a[k]))), say = (t, d) => done.push({t, d}), was = S().waitDays || []; hold("settings", null);
+      if (["car", "public"].includes(a.mode)) some.commuteMode = a.mode;
+      if (a.wait) some.waitDays = a.wait === "all" ? [0, 1, 2, 3, 4, 5, 6] : a.wait === "none" ? [] : [0, 1, 2, 3, 4, 5, 6].filter(i => (was.includes(i) || (a.wait.add || []).includes(i)) && !(a.wait.drop || []).includes(i));
+      if (a.pickup === null) Object.assign(some, {pickup: undefined, commuteMode: "public"}); else if (m("pickup") !== null) some.pickup = m("pickup");
+      for (const [k, t, x] of [["dinner", "Dinner", "Around "], ["wake", "Getting up", "At "], ["outBy", "Out of the door", "By "], ["sleep", "Bedtime", "Asleep at "]]) if (m(k) !== null) { some[k] = m(k); say(t, x + hm(some[k]) + " from now on."); }
+      for (const k of ["commute", "commutePublic"]) if (m(k) !== null) some[k] = Math.max(5, Math.min(300, m(k)));
+      Store.settings(some); anew();
+      const s = S(), bus = span(num(s.commutePublic, s.commute)), next = [0, 1, 2, 3, 4, 5, 6, 7].map(i => add(firstDay(), i)).find(k => world().place(k) === "office" && wayLine(k));
+      if (a.pickup === null) say("The way home", "Nobody picks you up any more. Both ways are by public transport now, " + bus + ".");
+      else if (num(some.pickup, null) !== null) { say("The way home", "Before " + hm(some.pickup) + " it's public transport, " + bus + ", with something to read. From " + hm(some.pickup) + " on you get picked up."); if (!a.wait && !was.length) out.text = "I plan the early way home. When you'd rather wait for the car, say it like this: picked up on " + fmt(next || firstDay(), {weekday: "long"}) + "."; }
+      else if (some.commutePublic !== undefined) say("Public transport", bus + " from now on.");
+      if (a.wait) {
+        // only the days that matter: the usual work days, and the ones that were just named
+        const l = some.waitDays.filter(i => s.workDays.includes(i) || (a.wait.add || []).includes(i)), names = [1, 2, 3, 4, 5, 6, 0].filter(i => l.includes(i)).map(i => fmt(add("2027-01-03", i), {weekday: "long"}) + "s"), at = num(s.pickup, null), late = [...Array(21).keys()].map(i => add(firstDay(), i)).find(k => dayBlocks(k).some(b => b.pickup));
+        say("The way home", !l.length ? "I plan the early way home on every work day." : (s.workDays.every(i => l.includes(i)) ? "On every work day" : "On " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1]) + " you wait" + (at === null ? "" : " until " + hm(at)) + " and get picked up. Work and papers happen at work until then.");
+        if (l.length && late) out.text = "When you'd rather go earlier on one of these days, say it like this: public transport home on " + fmt(late, {weekday: "long"}) + ".";
+      }
+      if (some.commuteMode && a.pickup !== null) say("The way to work", (some.commuteMode === "car" ? "By car" : "By public transport") + " from now on.");
+      if (some.commute !== undefined) say(num(s.pickup, null) === null ? "The way to work" : "In the car", span(some.commute) + " from now on.");
+      if (next && ("pickup" in a || a.wait || a.mode || some.commute !== undefined || some.commutePublic !== undefined)) { done.push({t: longDay(next), d: wayLine(next)}); out.day = next; }
+      if (num(some.pickup, null) !== null && num(s.commutePublic, null) === null) out.bus = true;
     } else if (a.do === "work" && d) { const m = five(Math.min(720, num(a.minutes, 0))); here({work: m}, m ? span(m) + " of work." : "No work on this day. The other days take it over."); }
     else if (a.do === "sets" && d) {
       if (d < S().papersStart) { out.text = "The papers start on " + longDay(S().papersStart) + ". Before that I don't plan them."; continue; }
@@ -1210,7 +1264,8 @@ function act(actions) {
   }
   anew();
   if (!done.length) return {text: out.text || "That didn't change anything."};
-  return {...out, snap, done};
+  // two things about the same day are one answer
+  return {...out, snap, done: done.reduce((l, x) => { const y = l[l.length - 1]; if (y && y.t === x.t && y.d && x.d) l[l.length - 1] = {t: x.t, d: y.d + " " + x.d}; else l.push(x); return l; }, [])};
 }
 
 /* ── questions and answers ── */
@@ -1230,6 +1285,7 @@ function book(h) {
 function after(r) {
   const q = r.ask; delete r.ask;
   if (r.edit) ui.about = {id: r.edit, date: r.day, at: Date.now()};
+  if (r.bus) { delete r.bus; const {text, ...rest} = r; return asks("bus", {}, "How many minutes does public transport take?", saying([30, 40, 45, 50, 60], m => m + " min"), rest); }
   if (!q || !(q.len || q.way)) return r;
   const have = {id: q.id, date: r.day, way: q.way, snap: r.snap};
   return q.len ? askLen(have, {done: r.done, snap: r.snap}) : askWay(have, {done: r.done, snap: r.snap});
@@ -1241,7 +1297,7 @@ const isIn = (have, more) => ({done: [apptLine(have.id, have.date)], day: have.d
 function other(t, C, q) {
   const l = Tell.read(t, {...C, about: null}), x = l[0], a = x.sure && x.actions && x.actions[0];
   if (q.want !== "title" && a && a.do === "appt" && x.named && !x.loose && String(a.title).toLowerCase() !== String((q.have || {}).title || "").toLowerCase()) return true;
-  return l.length > 1 || (x.sure && !!(x.crisis || x.hard || x.cancel || x.undo || x.help || x.again || x.clock || x.count || x.now || x.week || x.time || x.shopping || x.pause || x.hours || x.swap || x.go || x.due || x.read || x.send || x.workday || x.home || (x.actions && x.actions[0].do !== "appt" && /^(?:i|ich|no|skip|get|leave|dinner|running|remind|cancel)\b/i.test(t) && t.split(/\s+/).length > 2)));
+  return l.length > 1 || (x.sure && !!(x.crisis || x.hard || x.cancel || x.undo || x.help || x.again || x.clock || x.count || x.now || x.week || x.time || x.shopping || x.pause || x.hours || x.swap || x.go || x.due || x.read || x.send || x.workday || x.home || x.pickup || x.leaves || x.riding || (x.actions && ["ride", "leave", "always"].includes(x.actions[0].do)) || (x.actions && x.actions[0].do !== "appt" && /^(?:i|ich|no|skip|get|leave|dinner|running|remind|cancel)\b/i.test(t) && t.split(/\s+/).length > 2)));
 }
 /* the answer to his question. null when it is about something else */
 function reply(q, t, C) {
@@ -1257,10 +1313,12 @@ function reply(q, t, C) {
   }
   if (other(t, C, q)) return null;
   if (q.want === "wake") { const l = Tell.read("get up at " + t.replace(/^(?:at|um)\s+/i, "") + " on " + shortDay(h.date), C); return l.length === 1 && l[0].actions && l[0].actions[0].do === "times" ? act([{...l[0].actions[0], date: h.date}]) : null; }
-  const a = Tell.answer(["late", "work"].includes(q.want) ? "minutes" : q.want, t, C);
+  const a = Tell.answer(["late", "work", "bus"].includes(q.want) ? "minutes" : ["pickup", "leave"].includes(q.want) ? "start" : q.want, t, C);
   if (!a) return null;
   if (a.stop) return {text: h.id ? "Fine. It stays as it is." : "Fine. Forget it."};
-  if (q.want === "work") return act([{do: "work", date: h.date, minutes: a.minutes || 240}]);
+  if (q.want === "work") return act([{do: "work", date: h.date, minutes: a.minutes || 240}, ...(h.then ? [h.then] : [])]);
+  if (q.want === "bus") return after(act([{do: "always", commutePublic: a.minutes || 45}]));
+  if (["pickup", "leave"].includes(q.want)) return num(a.start, null) === null ? null : h.wait ? after(act([{do: "always", pickup: a.start < 540 ? a.start + 720 : a.start, wait: h.wait}])) : homeward({...(q.want === "pickup" ? {do: "ride", mode: "car"} : {do: "leave"}), date: h.date, at: a.start < 540 ? a.start + 720 : a.start});
   if (q.want === "late") return act([{do: "late", minutes: a.minutes || 10}]);
   if (q.want === "loc") return restart({...h, loc: a.loc});
   if (q.want === "minutes" || q.want === "there") {
@@ -1305,7 +1363,7 @@ function gist(blocks, C, from) {
   const out = [];
   for (const b of blocks) {
     if (b.end <= from || ["sleep", "care", "wind", "pause", "land", "notes"].includes(b.kind) || (b.kind === "free" && b.end - b.start < 45)) continue;
-    const x = Words.title(b, C), l = out[out.length - 1];
+    const x = Words.title(b, C) + (b.kind === "travel" && b.to === "home" && b.mode === "public" ? ", by public transport" : ""), l = out[out.length - 1];
     if (l && l.x === x && b.start - l.end <= 30) l.end = b.end; else out.push({x, start: b.start, end: b.end, way: b.kind === "travel"});
   }
   return out.map(({x, start, end, way}) => [hm(start), x + (way ? "" : ", until " + hm(end))]);
@@ -1324,6 +1382,7 @@ function clockText(k, d) {
   if (k === "up") { const b = bl.find(b => b.kind !== "sleep"); x = "You get up at " + hm(b.start) + " " + on + "."; }
   if (k === "bed") { const l = bl[bl.length - 1], w = bl.find(b => b.kind === "wind"); x = (w ? "You start to wind down at " + hm(w.start) + ". " : "") + "Asleep at " + hm(l.start) + "."; }
   if (k === "dinner") { const b = next(b => b.kind === "dinner"), y = dinnerFor(d); x = b ? "Dinner is at " + hm(b.start) + "." + (y ? " " + y.n + "." : "") : "Dinner is over."; }
+  if (k === "home") { const y = wayLine(d); x = y ? (d === today() ? "" : longDay(d) + ": ") + y : live && Plan.locAt(bl, n) !== "home" ? "You are on your way already." : "You are at home " + on + "."; }
   if (k === "done") { const l = bl.filter(b => (b.kind === "job" || b.paper || (b.kind === "appt" && b.job)) && !b.skipped), b = l[l.length - 1]; x = b && b.end > n ? "Work and papers are done at " + hm(b.end) + " " + on + ". After that nobody wants anything from you." : "You are done " + on + "."; }
   return {text: x, day: d};
 }
@@ -1436,8 +1495,21 @@ function tickOff(col, id) {
   const n = col === "steps" ? stepNow(x.paper) : null;
   return {snap, done: [{t: x.title, d: "Done, and off the list." + (n ? " Next: " + n.title + "." : "")}]};
 }
+/* getting picked up, or leaving at another time. On a day without work he asks first how much there is */
+function homeward(a) {
+  if (["office", "else"].includes(world().place(a.date))) return act([a]);
+  return asks("work", {date: a.date, then: a}, "So far you don't work on " + longDay(a.date) + ". How much work is it?", saying([120, 180, 240, 300, 360], m => span(m)));
+}
+/* she is on the bus, or in the car, right now */
+function ridingText(mode) {
+  if (!alive() || current().b.kind !== "travel") return restart({loc: "out"});
+  const snap = snapDay(), b = current().b; rideMode(today(), b, mode); memo = bareMemo = null; settle();
+  return {snap, done: [{t: Words.title({...b, pickup: undefined}, ctx(today())), d: Words.line({...b, mode}, ctx(today()))}]};
+}
 /* "I'll be home at six" */
 function awayText(h) {
+  // from work: he works out when she has to leave
+  if (world().place(h.date) === "office" && (h.date !== today() || !alive() || wayLine(h.date))) { const w = world().ways(h.date); return homeward(w.pick !== null && h.end >= w.pick + w.car - 10 ? {do: "ride", date: h.date, mode: "car"} : {do: "leave", date: h.date, at: h.end - (w.pick !== null ? w.bus : w.car)}); }
   if (h.date !== today() || !alive()) return book({title: "", date: h.date, start: null, end: h.end, there: 0, job: false});
   const now = five(nowMin() + 2);
   return h.end <= now + 10 ? {text: "Good. That is nearly now."} : asks("title", {title: "", date: h.date, start: now, minutes: h.end - now, there: 0, job: false}, "What are you doing until " + hm(h.end) + "?", saying(["Out", "Work", "Errands"]));
@@ -1461,7 +1533,7 @@ function answer(x, many) {
   const cand = l => l.map(y => ({id: y.a.id, date: y.date, name: nameOf({title: y.a.title, date: y.date, start: y.a.start})}));
   if (x.crisis) return {text: "That sounds very heavy, and you don't have to carry it alone. Please talk to a person now. In Germany the TelefonSeelsorge listens day and night, for free: 116 123 or 0800 111 0 111. If you are in danger right now, call 112.", links: [["Call 116 123", "tel:116123"], ["Call 112", "tel:112"]]};
   if (x.hello) return {text: x.hello};
-  if (x.help) return {text: "Say it like to a friend. These all work:", rows: [["Put in", "Thursday at 10, dentist, one hour"], ["Change", "Move the dentist to Friday"], ["Correct", "No, at 4. It takes two hours."], ["Take out", "Cancel the dentist"], ["A day", "I'm at home tomorrow. Get up at 8 on Saturday."], ["Right now", "I'm 20 minutes late. I need a break. I'm done. Plan the rest again."], ["Ask", "What's on Friday? When do I have to leave?"], ["Hours", "I worked 40 minutes on " + ((papers()[0] || {}).short || "the paper")], ["Dinner", "What's for dinner? We order in."]], opts: saying(["Add something", "Change something"])};
+  if (x.help) return {text: "Say it like to a friend. These all work:", rows: [["Put in", "Thursday at 10, dentist, one hour"], ["Change", "Move the dentist to Friday"], ["Correct", "No, at 4. It takes two hours."], ["Take out", "Cancel the dentist"], ["A day", "I'm at home tomorrow. Get up at 8 on Saturday."], ["Right now", "I'm 20 minutes late. I need a break. I'm done. Plan the rest again."], ["Ask", "What's on Friday? When do I have to leave?"], ["The way home", "I get picked up today. I leave work at 15:00."], ["Hours", "I worked 40 minutes on " + ((papers()[0] || {}).short || "the paper")], ["Dinner", "What's for dinner? We order in."]], opts: saying(["Add something", "Change something"])};
   if (x.undo) { const m = [...ui.talk].reverse().find(y => y.snap); if (!m) return {text: "There is nothing I could undo."}; takeBack(m); return {text: "Undone."}; }
   if (x.hard) return {text: "Then the day gets smaller. You don't have to decide anything else.", opts: [[alive() ? "Make the rest of today lighter" : "Make the next day lighter", "hardlight", ""], ...(alive() ? [["Ten minutes of nothing", "hardpause", ""]] : [])]};
   if (x.late) return alive() ? asks("late", {}, "How late?", saying([10, 20, 30, 60], m => span(m).replace("\u00a0h", "\u00a0hour"))) : {text: "Nothing is running right now, so nothing can be late."};
@@ -1491,6 +1563,10 @@ function answer(x, many) {
   if (x.swap) return swapDays(x.swap);
   if (x.finished) return finishedText(x.finished);
   if (x.home) return awayText(x.home);
+  if (x.pickup) return asks("pickup", {date: x.pickup, wait: x.wait}, "At what time do you get picked up?", [...saying([960, 1020, 1050, 1080, 1110, 1140], hm), ["Another time", "picktime", ""]]);
+  if (x.leaves) return asks("leave", {date: x.leaves}, "At what time do you leave work?", [...saying([720, 780, 840, 900, 960, 1020], hm), ["Another time", "picktime", ""]]);
+  if (x.riding) return ridingText(x.riding);
+  if (x.actions && x.actions.length === 1 && ["ride", "leave"].includes(x.actions[0].do)) return homeward(x.actions[0]);
   if (x.workday) return asks("work", {date: x.workday}, "How much work on " + longDay(x.workday) + "?", saying([120, 180, 240, 300, 360], m => span(m)));
   if (x.next) {
     const n = x.now ? nowText() : null, l = x.next.filter(y => !n || y.date <= add(today(), 1)).map(y => apptLine(y.a.id, y.date));
@@ -1522,7 +1598,7 @@ function answer(x, many) {
   return {text: "I'm not sure what to do with that. What is it?", opts: [["An appointment", "preappt", ""], ["Something for work", "whattask", "job"], ["Something at home", "whattask", "home"], ["Something to read", "preread", ""], ["What can I say?", "say", "What can I say?"], ["Never mind", "whatnot", ""]]};
 }
 const context = () => ({today: today(), now: Math.floor(nowMin()), names: [S().cook], papers: papers().map(p => ({id: p.id, name: p.name, short: p.short, words: p.words})), appts: Store.list("appts"), about: ui.about && Date.now() - ui.about.at < 36e5 ? ui.about : null,
-  chores: Store.list("tasks").filter(x => x.area === "home" && !x.done).map(x => ({id: x.id, title: x.title})), dishes: Dinners.LIST});
+  chores: Store.list("tasks").filter(x => x.area === "home" && !x.done).map(x => ({id: x.id, title: x.title})), dishes: Dinners.LIST, pickup: num(S().pickup, null), at: d => world().place(d)});
 function told(t) {
   t = String(t).trim(); if (!t) return;
   ui.draft = "";

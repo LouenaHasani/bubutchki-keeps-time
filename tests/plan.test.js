@@ -135,6 +135,96 @@ for (let i = 0; i < 4000; i++) {
   console.log("hours carved out until 10 Feb: nothing logged", tot(a).toFixed(0), " 110 h logged before", tot(b).toFixed(0), " one/two", (b.carved("one") / 60).toFixed(0), (b.carved("two") / 60).toFixed(0));
   ok(tot(b) >= 90 && tot(b) <= tot(a), "lighter when ahead", tot(b));
 }
+/* somebody with a car picks her up from work at a fixed time. Before that it is public transport */
+{
+  const ride = {pickup: 1080, commutePublic: 50, cook: "Robin"}, tue = "2027-01-05", at = (days, more, appts) => P.world(data({...(appts ? {appts} : {}), days: days || {}, settings: {...ride, ...(more || {})}}), "2026-12-30");
+  const ways = b => kinds(b, "travel").filter(x => !x.appt), home = b => ways(b).find(x => x.to === "home"), out = b => ways(b).find(x => x.to === "base"), long = x => x.end - x.start, jobs = b => len(kinds(b, "job")), rounds = b => P.sum(kinds(b, "paper"), x => x.rounds);
+  const plain = P.world(data(), "2026-12-30").blocks(tue);
+  let b = at().blocks(tue), h = home(b); sound(b, "early way home");
+  ok(out(b).mode === "car" && long(out(b)) === 40 && out(b).start === 420, "in the morning everybody leaves together, by car", show(ways(b)));
+  ok(h.mode === "public" && long(h) === 50 && h.start === home(plain).start && !h.pickup, "work is over early: public transport", show(ways(b)));
+  ok(jobs(b) === jobs(plain) && rounds(b) >= rounds(plain) - 1, "the same work and nearly the same papers", rounds(b) + " " + rounds(plain));
+  b = at({[tue]: {modeBack: "car"}}).blocks(tue); h = home(b); sound(b, "waits for the car");
+  ok(h.start === 1080 && h.mode === "car" && h.pickup && long(h) === 40, "chosen for this day: she stays until the pick-up", show(b));
+  ok(kinds(b, "job").every(x => x.where === "office") && jobs(b) === jobs(plain) && kinds(b, "paper").length && kinds(b, "paper").every(x => x.where === "office"), "work and papers happen at work", show(b));
+  ok(kinds(b, "pause").some(x => x.why === "long" && long(x) >= 60 && x.where === "office"), "with a long break after the first hours", show(b));
+  ok(kinds(b, "dinner")[0].start === h.end + 30, "half an hour to cook after that", show(b));
+  ok(at({[tue]: {modeBack: "car"}}, {cook: undefined}).blocks(tue).find(x => x.kind === "dinner").start === 1140, "nobody has to cook: dinner at the usual time");
+  ok(kinds(b, "language").length === 1, "and the language");
+  b = at({[tue]: {modeBack: "car", pickup: 990}}).blocks(tue); ok(home(b).start === 990 && home(b).mode === "car", "another pick-up time on one day", show(ways(b)));
+  b = P.world(data({days: {[tue]: {modeBack: "car", pickup: 990}}}), "2026-12-30").blocks(tue); ok(home(b).start === 990 && home(b).mode === "car", "a pick-up on one day only, without a usual one", show(ways(b)));
+  b = at({[tue]: {commute: 60}}).blocks(tue); ok(long(out(b)) === 60 && long(home(b)) === 60, "the way takes longer on this day", show(ways(b)));
+  // the same every week: she always waits on Tuesdays. One day can still be different
+  { const wait = {waitDays: [2]}, get = (d, days) => home(at(days, wait).blocks(d)), mon = "2027-01-04";
+    ok(get(tue).pickup && get(tue).start === 1080 && !get(mon).pickup && get(mon).mode === "public", "waits on Tuesdays only", show([get(tue), get(mon)]));
+    ok(!get(tue, {[tue]: {modeBack: "public"}}).pickup && !get(tue, {[tue]: {leave: 900}}).pickup && get(tue, {[tue]: {leave: 900}}).start === 900 && !get(tue, {[tue]: {own: true}}).pickup, "unless this Tuesday is different");
+    ok(at({}, wait).sign(tue) !== at().sign(tue), "a day that is running notices that, too");
+    ok(!home(P.world(data({settings: {waitDays: [2]}}), "2026-12-30").blocks(tue)).pickup, "nobody to wait for"); }
+  // the morning without the car
+  b = at({[tue]: {wake: 480}}).blocks(tue); ok(out(b).start > 430 && out(b).mode === "public" && long(out(b)) === 50, "who leaves later has no car any more", show(ways(b)));
+  b = at({[tue]: {wake: 480, modeThere: "car"}}).blocks(tue); ok(out(b).mode === "car" && long(out(b)) === 40, "unless she says so", show(ways(b)));
+  // nearly time: she waits instead of sitting on the bus when the car comes
+  const late = [{id: "l", title: "Long one", date: tue, start: "14:00", minutes: 200, there: 0, job: true}];
+  b = at({}, {}, late).blocks(tue); h = home(b); ok(h.start === 1080 && h.pickup, "an appointment until 17:20: she waits for the car", show(b));
+  b = at({[tue]: {modeBack: "public"}}, {}, late).blocks(tue); h = home(b); ok(h.start < 1080 && h.mode === "public", "nobody comes on this day", show(b));
+  b = at({}, {}, [{id: "l", title: "Long one", date: tue, start: "14:00", minutes: 300, there: 0, job: true}]).blocks(tue); h = home(b); ok(h.start >= 1140 && h.mode === "car", "later than the pick-up time: still by car", show(b));
+  // a work appointment without a way is at work, so she is still there for it. An online one can be done at home
+  b = at({}, {}, [{id: "m", title: "Staff meeting", date: tue, start: "16:30", minutes: 60, there: 0, job: true}]).blocks(tue); ok(b.find(x => x.appt === "m").where === "office" && home(b).start === 1080 && sound(b, "in the building") === undefined, "a meeting at work in the afternoon", show(b));
+  b = at({}, {}, [{id: "m", title: "Zoom with the staff", date: tue, start: "16:30", minutes: 60, there: 0, job: true}]).blocks(tue); ok(b.find(x => x.appt === "m").where === "home" && home(b).end < 990, "an online meeting in the afternoon", show(b));
+  b = P.world(data({appts: [{id: "m", title: "Staff meeting", date: tue, start: "16:30", minutes: 60, there: 0, job: true}]}), "2026-12-30").blocks(tue); ok(b.find(x => x.appt === "m").where === "office" && home(b).start === 1050 && home(b).mode === "car", "also when nobody picks her up", show(b));
+  // up late, with a call right after that
+  b = at({[tue]: {wake: 480}}, {}, [{id: "c", title: "Call", date: tue, start: "8:50", minutes: 30, there: 0, job: true}]).blocks(tue); { const x = b.find(y => y.appt === "c"); ok(x.start === 530 && x.end === 560 && x.where === "home" && out(b).mode === "public" && out(b).start >= 560, "up late and a call before leaving", show(b)); }
+  // she wants to leave work at a time she chose
+  b = at({[tue]: {leave: 720}}).blocks(tue); ok(home(b).start === 720 && home(b).mode === "public" && kinds(b, "job").some(x => x.where === "home") && jobs(b) === jobs(plain), "leaves at noon, the rest of the work at home", show(b));
+  b = at({[tue]: {leave: 930}}).blocks(tue); ok(home(b).start === 930 && home(b).mode === "public" && kinds(b, "pause").some(x => x.why === "long" && x.where === "office"), "leaves at half past three", show(b));
+  b = at({[tue]: {leave: 1080}}).blocks(tue); ok(home(b).start === 1080 && home(b).pickup, "leaves when the car comes", show(ways(b)));
+  b = at({[tue]: {leave: 1050}}).blocks(tue); ok(home(b).start === 1050 && home(b).mode === "public", "half an hour earlier it is the bus, because she said so", show(ways(b)));
+  b = P.world(data({days: {[tue]: {leave: 930}}}), "2026-12-30").blocks(tue); ok(home(b).start === 930 && home(b).mode === "car", "also when nobody picks her up", show(ways(b)));
+  b = at({[tue]: {place: "else", travel: 25, leave: 900}}).blocks(tue); ok(home(b).start === 900, "also from another place", show(ways(b)));
+  // she has the car herself
+  b = at({[tue]: {own: true}}).blocks(tue); ok(out(b).mode === "car" && home(b).mode === "car" && home(b).start === home(plain).start && long(home(b)) === 40 && !home(b).pickup, "her own car: home when the work is done", show(ways(b)));
+  ok(P.world(data({settings: {commuteMode: "public", commutePublic: 50}}), "2026-12-30").blocks(tue).filter(x => x.kind === "travel" && !x.appt).every(x => long(x) === 50 && x.mode === "public"), "always by public transport");
+  // a library is not work: nobody comes there
+  b = at({[tue]: {place: "else", travel: 25}}).blocks(tue); ok(home(b).mode === "public" && long(home(b)) === 25 && !home(b).pickup, "from another place by public transport", show(ways(b)));
+  b = at({[tue]: {place: "else", travel: 25, modeBack: "car", pickup: 1020}}).blocks(tue); h = home(b); ok(h.start === 1020 && h.mode === "car" && h.pickup && long(h) === 25 && sound(b, "picked up from another place") === undefined, "unless somebody does on this day", show(b));
+  // home from an appointment outside
+  b = at({}, {}, [{id: "p", title: "Print shop", date: tue, start: "14:30", minutes: 90, there: 15, job: true}]).blocks(tue); { const x = b.find(y => y.kind === "travel" && y.appt === "p" && y.way === "back"); ok(x && x.to === "home" && long(x) === 50, "home from an appointment", show(kinds(b, "travel"))); }
+  ok(at().sign(tue) !== at({[tue]: {modeBack: "car"}}).sign(tue), "a day that is running notices it");
+  ok(P.world(data(), "2026-12-30").sign(tue) === P.world(data({days: {[tue]: {modeBack: "public"}}}), "2026-12-30").sign(tue), "without a pick-up the way home changes nothing else");
+  // in the middle of the day
+  const W = at(); { const r = P.replan(tue, W, 700, {loc: "out", to: "home"}).blocks, x = r.find(y => y.kind === "travel" && y.start >= 700); ok(x.mode === "public" && long(x) === 50, "on the way home before noon", show([x])); }
+  { const r = P.replan(tue, W, 1085, {loc: "out", to: "home"}).blocks, x = r.find(y => y.kind === "travel" && y.start >= 1085); ok(x.mode === "car" && long(x) === 40, "on the way home after the pick-up", show([x])); }
+  { const r = P.replan(tue, W, 600, {loc: "home", to: "base"}).blocks, x = r.find(y => y.kind === "travel" && y.start >= 600); ok(x.mode === "public" && long(x) === 50 && x.to === "base", "to work in the middle of the morning", show([x])); }
+}
+for (let i = 0; i < 6000; i++) {
+  const d = P.add("2027-01-04", Math.floor(rnd() * 43)), appts = [], pickup = 870 + 15 * Math.floor(rnd() * 27), bus = pick([20, 45, 50, 75, 90]);
+  let at = 420 + Math.floor(rnd() * 40) * 5;
+  for (let k = 0, count = Math.floor(rnd() * 4); k < count; k++) {
+    const there = pick([0, 0, 15, 30, 45, 60]), m = pick([30, 45, 60, 90, 120]);
+    at += there + 15; if (at + m > 1290) break;
+    appts.push({id: "a" + k, title: "A" + k, date: d, start: P.hm(at), minutes: m, there, job: rnd() > .3});
+    at += m + there + 10 + Math.floor(rnd() * 50) * 5;
+  }
+  const day = {...pick([{}, {}, {}, {place: "office"}, {place: "home"}, {place: "else", travel: 30}, {place: "off"}, {light: true}, {work: 300}, {work: 540}, {wake: 480}]), ...pick([{}, {}, {modeBack: "car"}, {modeBack: "public"}, {modeBack: "car", pickup: pickup - 60}, {modeThere: "public"}, {commute: 55}, {leave: 720 + 15 * Math.floor(rnd() * 33)}, {own: true}])};
+  if (day.wake && appts.some(a => P.toMin(a.start) < 660)) delete day.wake;
+  const W = P.world(data({appts, days: {[d]: day}, settings: {pickup, commutePublic: rnd() < .8 ? bus : undefined, cook: rnd() < .5 ? "Robin" : undefined, waitDays: rnd() < .2 ? [1, 2, 4] : []}}), d), b = W.blocks(d), comes = day.pickup ?? pickup;
+  const name = "pick-up " + i + " " + d + " at " + P.hm(comes) + " " + JSON.stringify(day) + JSON.stringify(appts.map(a => [a.start, a.minutes, a.there]));
+  sound(b, name);
+  for (const a of appts) { const x = b.find(y => y.kind === "appt" && y.appt === a.id); ok(x && x.start === P.toMin(a.start) && x.end === P.toMin(a.start) + a.minutes, name + ": appointment at its time", x && show([x])); }
+  ok(kinds(b, "dinner").length === 1 && len(kinds(b, "dinner")) >= 30, name + ": dinner", show(kinds(b, "dinner")));
+  for (const x of kinds(b, "travel").filter(x => !x.appt && x.to === "home")) {
+    if (x.pickup) ok(x.mode === "car" && x.start >= comes && (W.place(d) === "office" || (W.place(d) === "else" && !!day.pickup)) && day.modeBack !== "public" && !day.own, name + ": the car is not there earlier", show([x]));
+    else ok(day.own || (W.place(d) === "else" && day.modeBack === "car") ? x.mode === "car" : x.mode === "public" && day.modeBack !== "car", name + ": without the car by public transport", show([x]));
+    ok(day.modeBack === "public" || day.leave || day.own || W.place(d) !== "office" || x.pickup || x.end <= comes, name + ": never on the bus when the car comes", show([x]));
+    if (day.leave && !appts.length && W.place(d) === "office") ok(x.start >= day.leave, name + ": not home before the time she chose", show([x]));
+  }
+  const now = 380 + Math.floor(rnd() * 900);
+  if (!b.find(x => x.kind === "appt" && x.start <= now && now < x.end)) {
+    const r = P.replan(d, W, now, {loc: pick(["home", "base", "out"]), to: pick([undefined, "home", "base"]), morning: now < 600 && rnd() > .6}).blocks;
+    sound(r, name + " again at " + P.hm(now));
+    for (const x of kinds(r, "travel").filter(x => x.pickup && x.start >= now)) ok(x.start >= comes - 5, name + ": the car is not there earlier, again at " + P.hm(now), show([x]));
+  }
+}
 /* a day for only one paper: the other one gets its time on other days */
 {
   const a = P.world(data(), "2027-01-04"), all = W => [W.carved("one"), W.carved("two")];

@@ -251,6 +251,41 @@ const F = {...E, about}, more = [
   ["30 minutes longer", r => one({exact: true, to: {longer: 30}})(r), F], ["9 to 11", r => one({exact: true})(r) && r[0].to.start === 540 && r[0].to.minutes === 120, F], ["make it private", r => one({exact: true, to: {job: false}})(r), F],
   ["and Friday at 10 the hairdresser", A("2027-01-15", "10:00", "Hairdresser"), F], ["and lunch with Mia on Saturday at 12", A("2027-01-16", "12:00", "Lunch with Mia"), F], ["delete my last appointment", r => r[0].cancel && r[0].exact, F]
 ];
+/* the way home from work. G: he knows the usual pick-up time and on which days she is at work */
+const G = {...E, names: ["Robin"], pickup: 1080, at: d => ["2027-01-11", "2027-01-12", "2027-01-14"].includes(d) ? "office" : "home"}, H = {...G, about};
+const rule = want => r => r.length === 1 && act(r, {do: "always", ...want}), lift = (date, more) => r => act(r, {do: "ride", mode: "car", date, ...(more || {})}), noLift = date => r => act(r, {do: "ride", mode: "public", date});
+const weekly = want => r => act(r, {do: "always"}) && JSON.stringify(r[0].actions[0].wait) === JSON.stringify(want);
+const ways = [
+  ["Robin does not pick me up from work until 18:00. Anything earlier than that and I have to take public transport, which is a minimum of 50 minutes.", rule({pickup: 1080, commutePublic: 50}), E],
+  ["Robin doesn't pick me up before 18:00", rule({pickup: 1080}), E], ["Robin picks me up at 18:00", rule({pickup: 1080}), E], ["I get picked up at 6", rule({pickup: 1080}), E], ["From now on I get picked up at 17:30", rule({pickup: 1050}), G],
+  ["I always get picked up at 18:00, before that I take the train, 50 minutes", rule({pickup: 1080, commutePublic: 50}), G], ["Nobody picks me up any more", rule({pickup: null}), G],
+  ["Robin holt mich erst um 18 Uhr von der Arbeit ab. Vorher muss ich die Öffis nehmen, das dauert mindestens 50 Minuten", rule({pickup: 1080, commutePublic: 50}), E], ["Ich werde immer um 18 Uhr abgeholt", rule({pickup: 1080}), E],
+  ["Public transport takes 50 minutes", rule({commutePublic: 50}), G], ["Mit den Öffis brauche ich 50 Minuten", rule({commutePublic: 50}), G], ["The way to work takes 45 minutes", rule({commute: 45}), G],
+  ["dinner is always at 19:45", rule({dinner: 1185}), G], ["We always eat at 19:45", rule({dinner: 1185}), G], ["I always get up at 6:30", rule({wake: 390}), G], ["dinner at 19:45 today", r => act(r, {do: "times", dinnerAt: 1185}), G],
+  ["I get picked up from work at 18:00. Before that I take public transport, 50 minutes.", rule({pickup: 1080, commutePublic: 50, wait: undefined}), E], ["I get picked up from work at 18:00. Before that I take public transport, 50 minutes.", rule({pickup: 1080, commutePublic: 50, wait: undefined}), G],
+  ["Robin holt mich um 18 Uhr von der Arbeit ab. Vorher fahre ich mit den Öffis, 50 Minuten.", rule({pickup: 1080, commutePublic: 50, wait: undefined}), E], ["I always get picked up at 18:00. Before that I take the train, 50 minutes.", rule({pickup: 1080, commutePublic: 50, wait: undefined}), E],
+  // the same every week
+  ["I always wait for the car", rule({wait: "all"}), G], ["I always wait for Robin", rule({wait: "all"}), G], ["Robin always picks me up at 18:00", rule({pickup: 1080, wait: "all"}), E], ["I always wait for the car", one({pickup: "2027-01-11", wait: "all"}), E],
+  ["On Mondays Robin picks me up", weekly({add: [1]}), G], ["Robin picks me up every Monday and Thursday", weekly({add: [1, 4]}), G], ["montags holt mich Robin ab", weekly({add: [1]}), G], ["On Mondays Robin picks me up at 18:00", weekly({add: [1]}), E], ["On Mondays Robin picks me up at 17:00", lift("2027-01-11", {at: 1020}), G],
+  ["Robin doesn't pick me up on Mondays any more", weekly({drop: [1]}), G], ["On Mondays I take public transport home", weekly({drop: [1]}), G], ["I always take public transport home", rule({wait: "none"}), G], ["I always take public transport", rule({mode: "public"}), G], ["I always go by car", rule({mode: "car"}), G],
+  // one day
+  ["I want to get picked up on Thursday", lift("2027-01-14"), G], ["I'll wait for the car on Thursday", lift("2027-01-14"), G], ["I wait for Robin today", lift("2027-01-11"), G], ["I'm going home with Robin on Thursday", lift("2027-01-14"), G], ["Ich warte am Donnerstag auf Robin", lift("2027-01-14"), G], ["Ich fahre am Donnerstag mit Robin heim", lift("2027-01-14"), G],
+  ["dinner at home with Robin on Thursday at 7", A("2027-01-14", "19:00", "Dinner at home with Robin"), G], ["wait for Robin to call on Thursday at 3", A("2027-01-14", "15:00", "Wait for Robin to call"), G], ["How long does public transport take?", one({clock: "home"}), G],
+  ["I get picked up today", lift("2027-01-11"), G], ["Robin picks me up on Thursday", lift("2027-01-14"), G], ["Robin picks me up at 17:00", lift("2027-01-11", {at: 1020}), G], ["I'm getting picked up on Thursday at 5", lift("2027-01-14", {at: 1020}), G], ["Pickup at 17:00 today", lift("2027-01-11", {at: 1020}), G],
+  ["I stay at work until 18:00 today", lift("2027-01-11"), G], ["I'm staying at work until I get picked up", lift("2027-01-11"), G], ["Robin holt mich am Donnerstag schon um 17 Uhr ab", lift("2027-01-14", {at: 1020}), G],
+  ["Robin can't pick me up today", noLift("2027-01-11"), G], ["no pickup today", noLift("2027-01-11"), G], ["I'm taking the train home on Thursday", noLift("2027-01-14"), G], ["Ich fahre heute mit den Öffis heim", noLift("2027-01-11"), G], ["Robin kann mich heute nicht abholen", noLift("2027-01-11"), G],
+  ["I get picked up today", one({pickup: "2027-01-11"}), E],
+  ["Mia picks me up at 10 on Saturday", A("2027-01-16", "10:00", "Mia picks me up"), G], ["pick up the parcel at 5", A("2027-01-11", "17:00", "Pick up the parcel"), G], ["pick up the kids from school at 4 on Thursday", A("2027-01-14", "16:00", "Pick up the kids from school"), G],
+  ["I leave work at 15:00 today", r => act(r, {do: "leave", at: 900, date: "2027-01-11"}), G], ["I'm leaving work at 4 on Thursday", r => act(r, {do: "leave", at: 960, date: "2027-01-14"}), G], ["Ich gehe heute um 15 Uhr nach Hause", r => act(r, {do: "leave", at: 900}), G], ["Feierabend um 16 Uhr", r => act(r, {do: "leave", at: 960}), G], ["I'm not going home before 5", r => act(r, {do: "leave", at: 1020}), G],
+  ["I leave at 9 tomorrow", r => act(r, {do: "times", out: 540}), G], ["I have to leave work early on Thursday", one({leaves: "2027-01-14"}), G], ["the bus takes an hour today", r => act(r, {do: "commute", minutes: 60, date: "2027-01-11"}), G],
+  ["I have the car on Thursday", r => act(r, {do: "mode", mode: "car", own: true, date: "2027-01-14"}), G], ["by car today", r => act(r, {do: "mode", mode: "car", own: undefined}), G], ["public transport today", r => act(r, {do: "mode", mode: "public"}), G],
+  // right now, and questions
+  ["I'm going home now", one({again: {loc: "out", to: "home"}}), G], ["I'm on my way home", one({again: {loc: "out", to: "home"}}), G], ["I'm on the bus", one({riding: "public"}), G], ["the bus is late, 15 minutes", r => act(r, {do: "late", minutes: 15}), G],
+  ["when do I get picked up?", one({clock: "home", date: "2027-01-11"}), G], ["how do I get home on Thursday?", one({clock: "home", date: "2027-01-14"}), G], ["wann bin ich heute zu Hause", one({clock: "home"}), G], ["I'll be home at 6 today", one({home: {date: "2027-01-11", end: 1080}}), G],
+  // not about her way home
+  ["I'm at work today", r => act(r, {do: "place", place: "office"}), G], ["I left my umbrella on the bus", r => !r[0].sure, G], ["Robin is sick", r => !r[0].actions || r[0].actions[0].place !== "off", G], ["from 3 to 5 on Wednesday, visit at the harbour, 40 minutes by train", A("2027-01-13", "15:00", "Visit at the harbour", {there: 40}), G],
+  ["The train takes 50 minutes", r => one({exact: true, to: {there: 50}})(r), H], ["it takes 45 minutes by public transport", r => one({exact: true, to: {there: 45, mode: "public"}})(r), H]
+];
 const answers = [
   ["title", "dentist", {title: "Dentist"}], ["title", "The dentist on Friday at 3", {title: "Dentist", date: "2027-01-15", start: 900}], ["title", "a call with Robin", {title: "Call with Robin"}], ["title", "never mind", {stop: true}],
   ["date", "Friday", {date: "2027-01-15"}], ["date", "on the 20th", {date: "2027-01-20"}], ["date", "20", {date: "2027-01-20"}], ["date", "tomorrow at 3", {date: "2027-01-12", start: 900}], ["date", "morgen", {date: "2027-01-12"}], ["date", "potato", null], ["date", "whenever", {any: true}],
@@ -273,7 +308,7 @@ for (const [text, right] of spoken) {
   if (!good) bad++;
   console.log((good ? "ok  " : "NO  ") + JSON.stringify(text) + "  →  " + (typeof r === "string" ? r : JSON.stringify(r.map(x => ({...x, rest: undefined, cancel: x.cancel && x.cancel.map(short), move: x.move && x.move.map(short), next: x.next && x.next.map(short)})))));
 }
-for (const [text, right, ctx] of [...chat, ...real.map(([x, f]) => [x, f, E]), ...more.map(([x, f, c]) => [x, f, c || E])]) {
+for (const [text, right, ctx] of [...chat, ...real.map(([x, f]) => [x, f, E]), ...more.map(([x, f, c]) => [x, f, c || E]), ...ways]) {
   let r, good = false;
   try { r = T.read(text, ctx || C); good = right(r); } catch (e) { r = e.stack; }
   if (!good) bad++;

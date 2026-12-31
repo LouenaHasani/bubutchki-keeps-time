@@ -43,6 +43,7 @@ const PAUSE = {
   early: ["You are early", "Find the door, sit down, breathe."],
   breathe: ["Breathe", "In, out. Then we go on."],
   before: ["Nearly time to go", "Everything is packed. Sit down for a moment."],
+  pickup: ["Until you get picked up", "Pack your bag. The rest of the time is yours."],
   nothing: ["Ten minutes of nothing", "Put everything down. Breathe out longer than you breathe in. The day waits for you."]
 };
 
@@ -61,6 +62,7 @@ const placeWord = (w, C) => w === "home" ? "At home" : w === "office" ? "At work
 
 function travel(b, C) {
   if (b.appt && b.way === "there") return "On the way to " + b.to;
+  if (b.pickup) return "You get picked up";
   if (b.to === "base") return C.place === "else" ? "On the way to " + (C.placeName || "the other place") : b.way === "back" ? "Back to work" : "On the way to work";
   return "On the way home";
 }
@@ -78,7 +80,7 @@ function title(b, C) {
     case "language": return "Language learning";
     case "dinner": return "Dinner";
     case "home": return b.title || "Around the house";
-    case "free": return b.part === "restday" ? "Rest day" : b.skipped ? "Skipped, and that is fine" : b.part === "evening" ? "Free evening" : "Free time";
+    case "free": return b.why === "pickup" ? PAUSE.pickup[0] : b.part === "restday" ? "Rest day" : b.skipped ? "Skipped, and that is fine" : b.part === "evening" ? "Free evening" : "Free time";
     case "sleep": return "Sleep";
   }
   return "";
@@ -90,9 +92,12 @@ function line(b, C) {
       if (b.step === "shoes") return "Out of the door by " + hm(b.end) + ".";
       if (b.step === "ready") return STEP.ready.d + " You leave at " + hm(b.end) + ".";
       return (STEP[b.step] || {}).d || "";
-    case "travel": return b.mode === "public" ? (C.reading ? "Something to read if you feel like it: " + C.reading.author + " (" + C.reading.year + ")." : "Bus, tram or train. Nothing is on your reading list.") : "In the car. No reading, just music, a podcast or nothing.";
+    case "travel": return b.mode === "public" ? "By public transport. " + (C.reading ? "Something to read if you feel like it: " + C.reading.author + " (" + C.reading.year + ")." : "Nothing is on your reading list.") : "In the car. No reading, just music, a podcast or nothing.";
     case "job": return C.tasks && C.tasks.length ? "First: " + C.tasks[0].title + "." : "Pick one thing. Bubutchki helps you make it small.";
-    case "pause": return (PAUSE[b.why] || PAUSE.short)[1];
+    case "pause":
+      if (b.why === "pickup") return "You get picked up at " + hm(b.end) + ". " + PAUSE.pickup[1];
+      if (b.why === "long" && b.where !== "home") return "Eat something proper and get some air. Nothing is running away.";
+      return (PAUSE[b.why] || PAUSE.short)[1];
     case "appt": return b.place || "";
     case "notes": return "Three lines are enough: what was agreed, who does what, until when.";
     case "land": return "Shoes off, tea, sit down. Nobody expects anything from you.";
@@ -100,7 +105,7 @@ function line(b, C) {
     case "language": return "Half an hour. Old words first, then something new, then a few sentences out loud.";
     case "dinner": return C.dinner ? C.dinner.n : "Four ideas are waiting. Tap to choose one.";
     case "home": return b.step === "start" ? "Just switch it on. Bubutchki remembers it for you." : b.step === "hang" ? "It's done. Hanging it up counts as moving." : "One thing, then it's over.";
-    case "free": return b.part === "restday" ? "The papers are off limits today. Nothing is due." : b.part === "evening" ? "The day is done. This is yours." : "Nothing is waiting. You can stop looking at the clock, he does that.";
+    case "free": return b.why === "pickup" ? "You get picked up at " + hm(b.end) + ". " + PAUSE.pickup[1] : b.part === "restday" ? "The papers are off limits today. Nothing is due." : b.part === "evening" ? "The day is done. This is yours." : "Nothing is waiting. You can stop looking at the clock, he does that.";
     case "sleep": return "Bubutchki keeps watch.";
   }
   return "";

@@ -68,7 +68,7 @@ const Store = {
   del(col, id) { const {[id]: gone, ...rest} = data[col]; data[col] = rest; save(); return gone; },
   settings(some) { data.settings = mix(data.settings, some); save(); },
   /* many changes with one way back */
-  snap: list => list.map(([col, id]) => [col, id, data[col][id] ? clean(data[col][id]) : null]),
+  snap: list => list.map(([col, id]) => col === "settings" ? [col, null, clean(data.settings)] : [col, id, data[col][id] ? clean(data[col][id]) : null]),
   back(snap) {
     for (const [col, id, was] of snap) {
       if (col === "settings") data.settings = clean(was || {});

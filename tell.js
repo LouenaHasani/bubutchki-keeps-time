@@ -16,6 +16,8 @@
                {go: page} {read} {due}   open a page, the next text, how long until the hand-in
                {send} {no: true}    send the dinner, "I don't want that"
                {workday: date} {swap: [a, b]} {home: {date, end}}   work on another day, two days change places, back at six
+               {pickup: date, wait} {leaves: date}   she gets picked up (wait: on more than one day), or leaves work, but didn't say when
+               {riding: "public"}   she is on the bus, or in the car, right now
                {again: {...}}       plan the rest of today again
                {late: true}         late, but she didn't say how much
                {twin, to}           one with this name is already in on another day
@@ -24,7 +26,7 @@
    parse()   one sentence that says one thing: an appointment, hours, a place, being late, a task
    bits()    only the pieces: day, time, length, way, name
    answer()  a short answer to a question he asked
-   A change ("action"): {do: "appt" | "place" | "mode" | "work" | "sets" | "times" | "commute" | "without" | "only" | "light" | "late" | "log" | "task" | "shop" | "reading", ...} */
+   A change ("action"): {do: "appt" | "place" | "mode" | "work" | "sets" | "times" | "commute" | "ride" | "leave" | "always" | "without" | "only" | "light" | "late" | "log" | "task" | "shop" | "reading", ...} */
 (function (root) {
 "use strict";
 const P = root.Plan || require("./plan.js");
@@ -220,7 +222,7 @@ function parse(text, C) {
   if (q && !/^(?:it|that|this|es|das|everything|alles)$/i.test(q[1])) { const d = findDate(taker(q[2]), C.today, C.now); if (d) return say({do: "task", title: cap(q[1].trim()), minutes: 30, area: HOME.test(q[1]) ? "home" : "job", date: d.date}); }
 
   /* the way to work takes longer on a day */
-  { const len = new RegExp(LEN, "i").exec(low); if (len && /\b(?:takes?|need|brauche|dauert|way|commute|drive|trip|weg|fahrt)\b/.test(low) && /\b(?:to (?:get to )?work|to the office|commute|zur arbeit|ins büro)\b/.test(low) && !/appointment|termin|meeting/.test(low)) return say({do: "commute", date: dayOf(findDate(taker(text), C.today, C.now), C), minutes: length(len, 1)}); }
+  { const len = new RegExp(LEN, "i").exec(low); if (len && /\b(?:takes?|need|brauche|dauert|way|commute|drive|trip|weg|fahrt)\b/.test(low) && /\b(?:to (?:get to )?work|to the office|commute|zur arbeit|ins büro)\b/.test(low) && !/appointment|termin|meeting/.test(low)) { const d = findDate(taker(text), C.today, C.now); return say(d ? {do: "commute", date: dayOf(d, C), minutes: length(len, 1)} : {do: "always", commute: length(len, 1)}); } }
 
   /* being late */
   let m = new RegExp("(?:" + word("late|spät|verspätet|später|behind|verspätung") + ")", "i").test(low) && new RegExp(LEN, "i").exec(low);
@@ -252,9 +254,9 @@ function parse(text, C) {
     const d = findDate(taker(text), C.today, C.now), date = dayOf(d, C), week = !d && /\b(?:whole|all|entire|rest of the|this) week\b|\b(?:ganze|diese) woche\b/i.test(low);
     const each = a => { if (!week) return say({...a, date}); const l = []; for (let k = P.dow(C.today) % 6 ? C.today : P.add(P.monday(C.today), 7); P.dow(k) !== 6; k = P.add(k, 1)) l.push({...a, date: k}); return {actions: l, sure: true, rest: ""}; };
     if (/\b(?:clear|free up)\b (?!the|my)|\bkeep .{2,24} free\b|(?:don['’]?t|do not) want to do anything|\bnothing on\b|\bdo nothing\b|\bnichts (?:tun|machen|vor)|\bfreihalten\b/i.test(low) && (d || /today|heute/.test(low))) return say({do: "place", date, place: "off"});
-    if (/day off|\boff$|\bi['’]?m off\b|\bi am off\b|frei(?:er tag)?$|\bfrei\b.*tag|krank|\bsick\b|\bill\b|urlaub|holiday|vacation/i.test(low)) return each({do: "place", place: "off"});
-    if (/public transport|öffi|\b(?:u-?bahn|s-?bahn|bus|tram|train|zug|bahn)\b/i.test(low)) return say({do: "mode", date, mode: "public"});
-    if (/by car|in the car|\bi drive\b|\bi['’]?m driving\b|\bwe drive\b|mit dem auto|im auto|ich fahre auto/i.test(low)) return say({do: "mode", date, mode: "car"});
+    if (/day off|\boff$|\bi['’]?m off\b|\bi am off\b|frei(?:er tag)?$|\bfrei\b.*tag|(?<!\b(?:is|ist|he['’]?s|she['’]?s) )(?:krank\b|krankgeschrieben|\bsick\b|\bill\b)|urlaub|holiday|vacation/i.test(low)) return each({do: "place", place: "off"});
+    if (/public transport|öffi/i.test(low) || (/\b(?:u-?bahn|s-?bahn|bus|tram|train|zug|bahn|subway)\b/i.test(low) && (/\b(?:by|take|taking|catch|use|using|ride|riding|go|going|mit|nehme|fahre|nehmen|fahren)\b/i.test(low) || low.split(/\s+/).length <= 3))) return say({do: "mode", date, mode: "public"});
+    if (/by car|in the car|\bi drive\b|\bi['’]?m driving\b|\bwe drive\b|mit dem auto|im auto|ich fahre auto|\b(?:have|got|take|taking|habe?|nehme?) (?:the|my|das|mein) (?:car|auto)\b/i.test(low)) return say({do: "mode", date, mode: "car", ...(/\bdriv(?:e|ing)\b|ich fahre|(?:have|got|take|taking|habe?|nehme?) (?:the|my|das|mein)/.test(low) ? {own: true} : {})});
     if (/at home|from home|home ?office|zu hause|zuhause|daheim|staying home/i.test(low)) return each({do: "place", place: "home"});
     if ((/(?<!(?:post|ticket|head|box|town|tax|doctor['’]?s) )\boffice\b(?! of| hours)|at work|im büro|ins büro|go(?:ing)? to work|in die arbeit|bei der arbeit/i.test(low)) && low.split(/\s+/).length <= 9) return each({do: "place", place: "office"});
     const lib = /\b(library|bibliothek|bib|uni|university|campus|café|cafe)\b/i.exec(low);
@@ -282,7 +284,7 @@ function parse(text, C) {
 /* only the pieces. First the way there, then how long it is, then day and time. What is left is its name */
 function bits(text, C) {
   const low = text.toLowerCase(), T = taker(text.replace(/[!?]+$/g, ""));
-  const way = "(?:to get there|travel(?: time)?|on the way|way there|the way|each way|one way|to travel|drive|by (?:car|bus|train)|fahrt(?:zeit)?|fahren|anfahrt|hinfahrt|hinweg|weg|unterwegs|bis dahin|hin(?=$|[^a-zäöüß])|(?:to|zum|zur) (?:fahren|drive))";
+  const way = "(?:to get there|travel(?: time)?|on the way|way there|the way|each way|one way|to travel|drive|by (?:car|bus|train|tram|subway|public transport)|fahrt(?:zeit)?|fahren|anfahrt|hinfahrt|hinweg|weg|unterwegs|bis dahin|hin(?=$|[^a-zäöüß])|(?:to|zum|zur) (?:fahren|drive)|(?:bus|train|tram|subway|u-?bahn|s-?bahn|bahn|zug)(?: ride)?(?=\\s+(?:takes|is|dauert|braucht)))";
   const there = T.take(new RegExp("(?:,|with|mit|and|und|plus|it takes(?: me)?|takes(?: me)?|ich brauche|i need|dauert)?\\s*" + LEN + "\\s*(?:of\\s+|for\\s+|for the\\s+)?" + way, "i"), x => length(x, 1))
     ?? T.take(new RegExp("(?:,|with|mit|and|und|plus)?\\s*(?:the\\s+|die\\s+|der\\s+)?" + way + "(?:\\s+(?:is|takes|of|time|there|ist|dauert|von|hin))*:?\\s*(?:about\\s+|ca\\.?\\s+|etwa\\s+)?" + LEN + "(?=$|" + W + ")", "i"), x => length(x, 1))
     ?? T.take(/(?:,|and|und)?\s*(?:there['’]?s )?(?:no|without(?: a)?|kein(?:e|en)?|ohne) (?:way(?: there)?|travel|trip|weg|fahrt|anfahrt)\b/i, () => 0);
@@ -311,6 +313,7 @@ function titleOf(rest) {
     .replace(/\bi(?:['’]m| am) (?=(?:meeting|seeing|visiting)\b)/i, " ")
     .replace(/^\s*(?:i need|i want|i['’]d like|ich brauche|ich will|ich möchte)\b/i, " ").replace(/(['’]s) (?:appointment|termin)\b/gi, "$1 \u0002")
     .replace(/\b(?:an? |the |einen? |ein |another |noch einen? )?(?:new |neue[rnms]? )?(?:appointment|termin)s?\b/gi, " ").replace(/\u0002/g, "appointment")
+    .replace(/\b(?:is|are|ist|sind)\s+(?=(?:at|in|im|bei|beim)\b)/i, "")
     .replace(/(?:\s|^)(?:at|on|am|um|for|from|von|den|the|and|und|ab|to|bis|in)(?=\s*(?:$|[,.;]))/gi, " ")
     .replace(/\s*[,;:]+\s*/g, " ").replace(/(?<!(?:^|\s)(?:[A-ZÄÖÜ]|Dr|Prof|Nr|Fr|Hr|Mr|Mrs|Ms|St)|str)\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim()
     .replace(/^(?:(?:on|at|am|um|for|für|and|und|that|dass|please|bitte|also|noch|to|then|dann)\s+)+/i, "").replace(/^(?:an?|the|eine?n?|die|der|das|zum|zur)\s+(?=\S)/i, "").replace(/(?:\s+(?:on|at|am|um|for|from|and|und|the|den|please|bitte|rein|ein|is|are|ist|sind|starts?|begins?|beginnt|takes|dauert))+$/i, "").trim();
@@ -455,10 +458,11 @@ function dayTimes(text, C) {
   if (!kind || /\?\s*$|\bwhen\b|\bwann\b|appointment|termin|meeting/.test(low)) return null;
   const T = taker(text.replace(/\b(?:until|till?|bis)\s+(?=\d)/i, "at ")), d = findDate(T, C.today, C.now), v = clockTime(T);
   if (!v) return null;
-  const left = T.rest.replace({wake: UP, sleep: BED, out: OUT, dinnerAt: EAT}[kind], " ").toLowerCase().match(/[a-zäöüß]{3,}/g) || [];
-  if (left.filter(w => !/^(?:want|would|like|have|has|let|lets|need|are|will|the|and|only|can|please|until|till|bis|erst|ich|will|möchte|muss|wir|bitte|for|going|we|our|make|set|early|late|later|earlier|today|tonight|morning|evening|früh|spät|abend|just|not|before|should|again|time|with|that|this|from|house|home|haus|gehe|um|sleep|schlafen|wake|get|auf|steh|stehe|aufstehen)$/.test(w)).length) return null;
+  const always = !d && ALWAYS.test(low), left = T.rest.replace({wake: UP, sleep: BED, out: OUT, dinnerAt: EAT}[kind], " ").replace(ALWAYS, " ").toLowerCase().match(/[a-zäöüß]{3,}/g) || [];
+  if (left.filter(w => !/^(?:want|would|like|have|has|let|lets|need|are|will|the|and|is|it|there|gibt|only|can|please|until|till|bis|erst|ich|will|möchte|muss|wir|bitte|for|going|we|our|make|set|early|late|later|earlier|today|tonight|morning|evening|früh|spät|abend|just|not|before|should|again|time|with|that|this|from|house|home|haus|gehe|um|sleep|schlafen|wake|get|auf|steh|stehe|aufstehen)$/.test(w)).length) return null;
   let m = v.start;
   if (kind === "sleep") m = m < 300 ? 1435 : m < 720 ? m + 720 : m; else if (kind === "dinnerAt" && m < 720) m += 720; else if (kind !== "dinnerAt" && /\d\s*p\.?m/i.test(text) === false && m >= 720 && m < 780) m = v.start;
+  if (always) return {actions: [{do: "always", [{wake: "wake", out: "outBy", dinnerAt: "dinner", sleep: "sleep"}[kind]]: m}], sure: true};
   const over = (kind === "wake" || kind === "out") && m <= C.now;
   return {actions: [{do: "times", date: d ? d.date : C.date || (over ? P.add(C.today, 1) : C.today), [kind]: m}], sure: true};
 }
@@ -551,6 +555,75 @@ function twice(text, C) {
   return {actions: [{do: "appt", title: x.title, date, start: P.hm(t ? t.start : P.toMin(x.start)), minutes: P.num(x.minutes, 60), there: P.num(x.there, 0), job: x.job !== false, weekly: false, mode: x.mode, place: x.place, paper: x.paper}], sure: true};
 }
 
+/* ── the way home from work: who picks her up and when, public transport, a time to leave ── */
+const LIFT = /\bpick(?:s|ed|ing)?\s+(?:me|us)\s+up\b(?!\s+(?:some\w*|an?|the|my)\b)|\b(?:get|gets|getting|got|am|i['’]?m|be|being)\s+(?:\w+\s+)?picked\s+up\b|^\W*picked\s+up\b|^\W*(?:(?:my|the|no|kein|keine)\s+)?pick-?up(?:\s+time)?\b(?=\s*(?:is\b|at\b|today\b|tomorrow\b|tonight\b|on\b|from\b|\d|$|[,:.!]))|\bgives? me a (?:lift|ride)\b|\bdriv(?:es?|ing) me home\b|\bfährt mich (?:nach hause|heim)\b|\bnimmt mich mit\b|\b(?:mich|uns)\b.*\babhol(?:en|t)\b|\b(?:ich|wir|werde)\b.*\babgeholt\b/i, HOLT = /\bholt\b.*\b(?:mich|uns)\b.*\bab\b/i;
+const BUS = /\bpublic transport\b|\bby (?:bus|train|tram|subway)\b|\b(?:the|my|a|den|die|der|mit dem|mit der) (?:bus|train|tram|subway|zug|bahn|u-?bahn|s-?bahn)\b|öffi|\böpnv\b/i;
+const ALWAYS = /\b(?:always|every ?day|every work(?:ing)? ?day|each day|usually|normally|generally|from now on|as a rule|any ?more|any ?longer|immer|jeden (?:arbeits)?tag|normalerweise|meistens|ab jetzt|ab sofort|in der regel|nicht mehr)\b/i;
+const NEVER = /\b(?:nobody|no ?one|niemand|keiner|never|nie|not|cannot|nicht|kein\w*|no|dont|doesnt|cant|wont|isnt)\b|n['’]t\b/i, ONLYAT = /\b(?:until|till|before|earlier than|bis|erst|vor)\b/i, HOMEWARD = /\b(?:home|heim|nach hause|back|zurück)\b/i, ATWORK = /\b(?:work|office|arbeit|büro)\b/i;
+const LEAVES = /\b(?:leav(?:e|es|ing)|get(?:ting)? off|finish(?:ing)?|stop(?:ping)?|go(?:ing)? home from) (?:from )?(?:work|the office)\b|\bgo(?:ing)? home\b|\bhead(?:ing)? home\b|\boff work\b|\bfeierabend\b|\b(?:gehe?|fahre?|muss|will)\b.*\b(?:nach hause|heim)\b|\bmache? (?:um .{1,12} )?(?:schluss|feierabend)\b|\baus (?:der arbeit|dem büro)\b/i, STAYS = /\b(?:stay|staying|remain|bleibe?n?)\b/i;
+/* "always" about how often, not about a new time */
+const EVERY = /\b(?:always|every ?day|every work(?:ing)? ?day|each day|all days|immer|jeden (?:arbeits)?tag)\b/i, FULL = ["sunday|sonntag", "monday|montag", "tuesday|dienstag", "wednesday|mittwoch", "thursday|donnerstag", "friday|freitag", "saturday|samstag"];
+const EACH = /\b(?:every|each|jeden)\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days\b|\b(?:mon|diens|donners|frei|sams|sonn)tags\b|\bmittwochs\b/i;
+/* "I wait for the car", "I'm going home with Robin" */
+function waitsFor(low, C) {
+  const who = ["partner", "husband", "wife", "boyfriend", "girlfriend", ...(C.names || []).filter(Boolean).map(x => String(x).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))].join("|"), end = "(?=$|" + W + ")(?!\\s+to\\b|['’]s)";
+  return new RegExp("\\bwait(?:ing|s)?\\s+(?:for|until|till)\\s+(?:(?:my|the)\\s+)?(?:car|ride|lift|pick-?up|" + who + ")" + end + "|\\bwarten?\\b.{0,24}\\bauf\\s+(?:(?:mein\\w*|das|die|den)\\s+)?(?:auto|abholung|partner\\w*|mann|frau|freund\\w*|" + who + ")" + end
+    + "|\\b(?:go|going|drive|driving|ride|riding|come|coming|get|getting)\\s+home\\s+with\\s+(?:my\\s+)?(?:" + who + ")" + end + "|\\bmit\\s+(?:mein\\w*\\s+)?(?:partner\\w*|mann|frau|freund\\w*|" + who + ")\\b.{0,20}\\b(?:heim|nach hause)\\b|\\bstay(?:ing)?\\b.{0,14}\\b(?:until|till)\\s+(?:my\\s+)?(?:" + who + ")\\s+(?:comes|arrives|is (?:t?here))\\b", "i").test(low);
+}
+function ride(text, C) {
+  const low = text.toLowerCase(), waits = waitsFor(low, C), lift = waits || LIFT.test(text) || HOLT.test(text), bus = BUS.test(low), leaves = LEAVES.test(low), stays = STAYS.test(low) && (ATWORK.test(low) || lift);
+  // "when do I get picked up", "how do I get home"
+  const q = /^\W*(?:when|how|what time|what|who|wann|wie|wer|um wie ?viel)\b/i.test(low), arrives = q && /\b(?:get|be|am i|are we|will i|komme? ich|bin ich)\b.*\b(?:home|heim|zu ?hause|nach hause|daheim)\b/i.test(low);
+  if (/^\W*(?:(?:ok|okay|so|and|now|jetzt)\s+)*(?:i['’]?m|i am|we['’]?re|ich bin|bin|ich sitze|sitze)\s+(?:(?:now|already|just|finally|jetzt|gerade|schon)\s+)*(?:in the car|im auto)(?:\s+(?:now|already|jetzt|schon))?\W*$/.test(low)) return {riding: "car", sure: true};
+  if (EVERY.test(low) && /\b(?:by car|mit dem auto)\b/.test(low) && !NEVER.test(low) && !lift && text.split(/\s+/).length <= 8 && !findDate(taker(text), C.today, C.now)) return {actions: [{do: "always", mode: "car"}], sure: true};
+  if (!lift && !bus && !leaves && !stays && !arrives) return null;
+  const T = taker(text.replace(/\bat least|mindestens\b/gi, " ")), d = findDate(T, C.today, C.now), date = d ? dayOf(d, C) : null;
+  if (q) return (lift || leaves || arrives || (bus && /\bhow (?:long|many|much)\b|\bwie (?:lange|viele)\b/.test(low))) && !(COUNT.test(low) && !arrives && !bus) ? {clock: "home", date: date || C.date || C.today, sure: true} : null;
+  if (/\?\s*$/.test(text) || /appointment|termin|meeting|remind/.test(low)) return null;
+  const len = new RegExp("(?<=^|" + W + ")" + LEN + "(?=$|" + W + ")", "i").exec(low), long = len ? length(len, 1) : null;
+  // nobody gets picked up from work before ten in the morning
+  const v = clockTime(taker(text.replace(new RegExp(LEN, "i"), " ").replace(/\b(?:until|till?|bis|before|vor|by|earlier than)\s+(?=\d)/gi, "at "))), at = v ? v.start < 600 && !/\d\s*a\.?m\b|morning|morgens|früh/i.test(low) ? v.start + 720 : v.start : null;
+  const always = ALWAYS.test(low), not = NEVER.test(low.replace(/\bnot (?:before|until|till)\b/, " ")), only = ONLYAT.test(low) && at !== null, usual = P.num(C.pickup, null);
+  const work = k => !C.at || ["office", "else"].includes(C.at(k)) || ATWORK.test(low), near = date || C.date || C.today, act = a => ({actions: [a], sure: true}), more = bus && long && !date ? {commutePublic: long} : {};
+  const days = FULL.map((x, i) => new RegExp("\\b(?:" + x + ")s?\\b").test(low) ? i : -1).filter(i => i >= 0), here = !C.at || ["office", "else"].includes(C.at(near));
+  if (lift) {
+    if (waits && at !== null && (at < 840 || at > 1320)) return null;       // "wait for the car at ten" isn't the way home
+    // on more than one day: "on Mondays", "every Thursday", "I always wait for the car"
+    if (days.length && (EACH.test(low) || always)) {
+      if (at === null ? usual !== null : usual === null || usual === at) return act({do: "always", ...(usual === null ? {pickup: at} : {}), wait: not && !only ? {drop: days} : {add: days}});
+      if (at === null && !not) return {pickup: near, wait: {add: days}, sure: true};
+    } else if (EVERY.test(low) && !not && !only && !bus && !date) return at === null && usual === null ? {pickup: near, wait: "all", sure: true} : act({do: "always", ...(at !== null ? {pickup: at} : {}), wait: "all"});
+    // it is over: "no longer picks me up"
+    if (always && not && at === null) return act({do: "always", pickup: null, ...(date ? {} : more)});
+    if (not && !only) return work(near) ? act({do: "ride", date: near, mode: "public"}) : null;
+    if (at !== null && !date && (always || only || usual === null || (!here && (ATWORK.test(low) || at === usual))) && (always || only || ATWORK.test(low) || work(near) || at >= 840)) return act({do: "always", pickup: at, ...more});
+    if (!work(near)) return null;                                       // at home somebody picks her up for something else
+    return at === null && usual === null ? {pickup: near, sure: true} : {...act({do: "ride", date: near, mode: "car", ...(at !== null ? {at} : {})}), ...(at !== null && !date ? {anyday: true} : {})};
+  }
+  if (stays) {
+    if (at === null || !work(near)) return null;
+    return act(usual !== null && Math.abs(at - usual) <= 10 ? {do: "ride", date: near, mode: "car"} : {do: "leave", date: near, at});
+  }
+  if (bus) {
+    if (/\b(?:late|delayed|verspätung|verspätet|cancell?ed|missed|verpasst|ausgefallen)\b/.test(low)) return null;
+    // right after an appointment "it takes 45 minutes by bus" is about the way there
+    if (long !== null && (at !== null || !/\b(?:takes?|needs?|is|means|brauchen?|dauert|minimum|at least|mindestens|it['’]?s|before that|before then|earlier|otherwise|vorher|davor|sonst)\b/.test(low))) return null;
+    if (long !== null) return date ? act({do: "commute", date, minutes: long}) : C.about && !ATWORK.test(low) && !HOMEWARD.test(low) && !always && !/^\W*(?:public transport|(?:mit den )?öffi)|minimum|at least|mindestens|earlier|before (?:that|then)|otherwise|vorher|davor|\bsonst\b/.test(low) ? null : act({do: "always", commutePublic: long});
+    if (/^\W*(?:(?:ok|okay|so|and|now|jetzt)\s+)*(?:i['’]?m|i am|we['’]?re|ich bin|bin|ich sitze|sitze)\s+(?:(?:now|already|just|finally|jetzt|gerade|schon|still|noch)\s+)*(?:on|in|auf)\b/.test(low) && !date && at === null) return {riding: "public", sure: true};
+    if (EVERY.test(low) && at === null && !date && !not && !days.length && (usual !== null || !HOMEWARD.test(low))) return act({do: "always", ...(HOMEWARD.test(low) ? {} : {mode: "public"}), ...(usual !== null ? {wait: "none"} : {})});
+    if (days.length && (EACH.test(low) || always) && HOMEWARD.test(low) && at === null && usual !== null) return act({do: "always", wait: {[not ? "add" : "drop"]: days}});
+    if (HOMEWARD.test(low) && at === null && work(near)) return act({do: "ride", date: near, mode: "public"});
+    if (!leaves) return null;
+  }
+  if (leaves) {
+    if (/\b(?:now|jetzt|gerade)\b/.test(low) && at === null && !date) return {again: {loc: "out", to: "home"}, sure: true};
+    if (not && only && work(near)) return act({do: "leave", date: near, at});             // "not before six"
+    if (not || !work(near) || (at === null && !/\b(?:early|earlier|früh|früher)\b/.test(low))) return null;
+    return at === null ? {leaves: near, sure: true} : act({do: "leave", date: near, at, ...(bus ? {mode: "public"} : {})});
+  }
+  return null;
+}
+
 /* ── "plan the rest again" ── */
 const PLAN = "(?:the |my |this |den |meinen |das )?(?:plan|day|schedule|rest|rest of (?:the|my) day|everything|it|tag|alles)", EDIT = new RegExp("[\\s,.]*\\b(?:and |so |then |und |also )?(?:please |bitte |can you )?(?:edit|change|update|adjust|adapt|fix|redo|re-?plan|pass) " + PLAN + "(?: accordingly| again| please| from (?:here|now)(?: on)?| an)*[\\s.!]*$", "i");
 const AGAIN = new RegExp("\\bre-?plan\\b|\\bplan(?:e|en)? " + PLAN + "(?: please| bitte)? (?:again|new|anew|from (?:here|now)|neu|noch ?mal)\\b|\\bplan again\\b|\\bnew plan\\b|\\bneuer plan\\b|\\bneu planen\\b|\\bstart (?:over|again|fresh)\\b|\\bfrom (?:here|now) on\\b", "i");
@@ -564,7 +637,7 @@ function afresh(text, C) {
   if (same && !left && (asked || clock)) return {again: {}, sure: true};
   const here = HERE.find(([, re]) => re.test(text));
   if (here && here[0] === "bed" && (!v || same)) return {again: {loc: "home", morning: true}, sure: true};
-  if (here && JUST.test(text) && !findDate(taker(text.replace(/\btoday\b|\bheute\b/i, "")), C.today, C.now) && (!v || same) && text.split(/\s+/).length <= 12) return {again: {loc: here[0]}, sure: true};
+  if (here && JUST.test(text) && !findDate(taker(text.replace(/\btoday\b|\bheute\b/i, "")), C.today, C.now) && (!v || same) && text.split(/\s+/).length <= 12) return {again: {loc: here[0], ...(here[0] === "out" ? /\b(?:home|heim|nach hause)\b/i.test(text) ? {to: "home"} : /\b(?:to work|to the office|zur arbeit|ins büro|in die arbeit)\b/i.test(text) ? {to: "base"} : {} : {})}, sure: true};
   if (AGAIN.test(text) && !v && text.split(/\s+/).length <= 12) return {again: {}, sure: true};
   return null;
 }
@@ -587,6 +660,7 @@ function one(text, C) {
   if (/^(?:please |bitte )?(?:undo|take (?:that|it) back|rückgängig|mach (?:das|es) rückgängig)\b/i.test(text)) return {undo: true, sure: true};
   if (/^(?:what (?:time|day|date) is it|what['’]?s the (?:time|date|day)|what(?:['’]?s| is) today['’]?s date|which day is it|what day is (?:it )?today|wie ?viel uhr ist es|wie spät ist es|welcher tag ist (?:es|heute)|welches datum (?:ist|haben wir)(?: heute)?)\b/i.test(text)) return {time: true, sure: true};
   if (HARD.test(low) && !findTime(taker(text)) && !/appointment|termin|meeting/.test(low)) return {hard: true, sure: true};
+  const way = ride(text, C); if (way) return way;
   const f = fix(text, C), again = afresh(text, C);
   if (again && !(f && !/\bnow\b|\bjetzt\b|\balready\b/i.test(low))) return again;
   if (f) return f;
@@ -611,9 +685,9 @@ function one(text, C) {
   if (LATER.test(low) && (!/\?\s*$/.test(low) || /^(?:can|could|may|kann|darf) (?:i|ich)\b/.test(low)) && !/appointment|termin|meeting|call\b/.test(low) && !findTime(taker(text)) && !new RegExp(LEN, "i").test(low) && !which(text, {...C, about: null}).exact) return {wake: asked || P.add(C.today, 1), sure: true};
   if (READ.test(low) && !asked) return {read: true, sure: true};
   // "I'll be home at 6": until then she is busy with something
-  { const T = taker(text), m = /\b(?:i['’]?ll be|i will be|i['’]?m|i am|we['’]?ll be|(?:ich )?bin)\s+(?:only |not |erst |wieder )*(?:back|home|zu ?hause|daheim|zurück)\b|\bbin\b.{0,30}\b(?:zu ?hause|daheim|zurück|wieder da)\b/i.exec(text), v = m && /\b(?:at|by|around|until|before|um|gegen|vor|ab)\s+\d/i.test(text) ? findTime(T) : null; if (v && !v.minutes && text.split(/\s+/).length <= 11) return {home: {date: asked || C.today, end: v.start < 720 && !v.clear && v.start + 720 > C.now && v.start < C.now ? v.start + 720 : v.start}, sure: true}; }
+  { const T = taker(text), m = /\b(?:i['’]?ll be|i will be|i['’]?m|i am|we['’]?ll be|i get|(?:ich )?bin)\s+(?:only |not |erst |wieder )*(?:back|home|zu ?hause|daheim|zurück)\b|\bbin\b.{0,30}\b(?:zu ?hause|daheim|zurück|wieder da)\b|^\W*(?:back )?(?:home|zu ?hause|daheim) (?:at|by|around|um|gegen)\b/i.exec(text), v = m && /\b(?:at|by|around|until|before|um|gegen|vor|ab)\s+\d/i.test(text) ? findTime(T) : null; if (v && !v.minutes && text.split(/\s+/).length <= 11) return {home: {date: asked || C.today, end: v.start < 720 && !v.clear && v.start + 720 > C.now && v.start < C.now ? v.start + 720 : v.start}, sure: true}; }
   { const l = /\b(?:swap|switch|trade|exchange|tausch\w*|vertausch\w*)\b/i.test(text) ? text.split(/\s+(?:and|with|for|und|mit|gegen)\s+/i).map(x => findDate(taker(x), C.today, C.now)).filter(Boolean) : []; if (l.length === 2 && l[0].date !== l[1].date) return {swap: l.map(d => dayOf(d, C)), sure: true}; }
-  if (asked && !mine0(low, C) && /^(?:can |could |may |kann |darf )?(?:i|ich)(?:['’]?(?:d|ll|m))?\b(?! (?:don|do not|can['’]?t|cannot|won|will not|nicht)).{0,24}\b(?:work|working|arbeite|arbeiten)\b(?!\s+(?:with|for|from|mit|für|von|out|early|früher))/i.test(text) && !findTime(taker(text)) && !new RegExp(LEN, "i").test(low) && !/home|zu ?hause|office|büro|worked|worked on|nicht|kein|appointment|termin|meeting|\bpapers?\b/.test(low) && text.split(/\s+/).length <= 9) return {workday: asked, sure: true};
+  if (asked && !mine0(low, C) && /^(?:can |could |may |kann |darf )?(?:i|ich)(?:['’]?(?:d|ll|m))?\b(?! (?:don|do not|can['’]?t|cannot|won|will not|nicht)).{0,24}\b(?:work|working|arbeite|arbeiten)\b(?!\s+(?:with|for|from|mit|für|von|out|early|früher))/i.test(text) && !findTime(taker(text)) && !new RegExp(LEN, "i").test(low) && !/home|zu ?hause|office|büro|\bat work\b|bei der arbeit|\bto work\b(?! on)|worked|worked on|nicht|kein|appointment|termin|meeting|\bpapers?\b/.test(low) && text.split(/\s+/).length <= 9) return {workday: asked, sure: true};
   if (FREE.test(low) && asked) return {show: asked, free: true, sure: true};
   if (COUNT.test(low) && !NOW.test(low) && !/appointment|termin|meeting/.test(low)) { const p = (C.papers || []).find(p => [p.name, p.short, ...(p.words || [])].filter(Boolean).some(w => low.includes(String(w).toLowerCase()))); return {count: p ? p.id : /\b(?:work|job|arbeit)\b/.test(low) ? "job" : "all", sure: true}; }
   if (NOW.test(low) && !asked) return {next: upcoming(C).slice(0, 3), now: true, on: null, sure: true};
@@ -680,6 +754,8 @@ function read(text, C) {
     if (l >= 0 && !own && (!r.sure || (r.actions && r.actions[0].do === "work")) && out[l].actions && out[l].actions[0].do === "appt" && new RegExp(LEN, "i").test(p)) { const j = one(said[l] + ", " + p.replace(/^(?:it|that|das|es)\s+/i, ""), {...C, date: out[l].before}); if (j.sure) { out[l] = {...j, before: out[l].before}; said[l] += ", " + p; continue; } }
     if (l >= 0 && own && out[l].make) { const j = one(said[l] + ", " + p, {...C, date: out[l].before}); if (j.sure) { out[l] = {...j, before: out[l].before}; said[l] += ", " + p; continue; } }
     { const x = r.actions && r.actions[0], y = l >= 0 && out[l].actions && out[l].actions[0]; if (x && x.do === "appt" && r.named === false && y && y.do === "appt") { x.title = y.title; x.job = y.job; if (x.guessed) { x.minutes = y.minutes; if (!y.guessed) delete x.guessed; } if (x.there === null) x.there = y.there; r.named = true; } }
+    { const x = r.actions && r.actions[0], y = l >= 0 && out[l].actions && out[l].actions[0]; if (x && y && x.do === "always" && x.commutePublic && y.do === "ride" && out[l].anyday && /before|earlier|otherwise|vorher|davor|sonst/i.test(p)) { out[l] = {actions: [{do: "always", pickup: y.at, commutePublic: x.commutePublic}], sure: true}; continue; }   // "I get picked up at six. Before that it's 50 minutes by train"
+      if (x && y && x.do === "always" && y.do === "always") { Object.assign(y, x); if (y.wait === "all" && y.commutePublic) delete y.wait; continue; } }   // "I always get picked up at six. Before that it takes 50 minutes by train" is only the rule
     r.before = date; out.push(r); said.push(p);
     const a = r.actions && r.actions[0];
     if (a && a.date) date = a.date; else if (r.make && r.make.date) date = r.make.date;

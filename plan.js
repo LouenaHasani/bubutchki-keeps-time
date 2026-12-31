@@ -8,8 +8,8 @@
 
    What decides a day:
      settings   DEFAULTS below, changed on the page "Set up"
-     day        where she is, how she gets there, work and paper time changed by hand, other times for getting up, leaving,
-                dinner and bed, and what is left out (days/<date>)
+     day        where she is, how she gets there and home, work and paper time changed by hand, other times for getting up,
+                leaving, dinner and bed, and what is left out (days/<date>)
      appts      appointments with the way there and back
      log        hours she wrote down herself. Breaks never count, not for work and not for the papers
    The week's work is spread over the work days that are left, so when an appointment takes longer the other
@@ -27,6 +27,9 @@ const DEFAULTS = {
   language: 30,
   commute: 30,
   commuteMode: "car",    // "car": no reading. "public": the next text from the reading list
+  pickup: null,          // somebody picks her up from work at this time (1080 is 18:00). Whoever leaves earlier takes public transport
+  commutePublic: null,   // minutes to work by public transport, when that takes another time than commute
+  waitDays: [],          // weekdays on which she always waits until she gets picked up, 0 is Sunday
   apptMode: "public",
   workWeek: 1800,        // minutes of real work a week, without breaks
   workDays: [1, 2, 3, 4, 5],   // Monday to Friday (Sunday is 0)
@@ -107,6 +110,9 @@ function rulesOf(S, r) {
 }
 /* rounds in a time that is fixed for a paper, like "Tuesday 10 to 12" */
 const roundsOf = (a, S) => a.paper ? Math.max(1, Math.floor((a.minutes + S.pause) / (S.round + S.pause))) : 0;
+/* a work appointment without a way is in the building, as long as nothing says that it is online: she has to be there for it */
+const REMOTE = /online|zoom|teams|webex|skype|video|\bcall\b|phone|telefon|telko|anruf/i;
+const inHouse = a => a.job && a.there === 0 && !REMOTE.test(a.title + " " + a.place);
 /* what an appointment takes out of the day's work */
 const credit = (a, S) => a.job ? a.minutes + (S.travelCounts ? a.there : 0) : 0;
 
@@ -269,9 +275,40 @@ function world(data, today) {
   W.sign = d => {
     const r = days[d] || {}, own = [r.wake, r.out, r.dinnerAt, r.sleep].map(v => num(v, null)), without = (r.without || []).slice().sort();
     return JSON.stringify([rulesKey, W.choresOn(d).map(c => [c.id, c.minutes]), W.place(d), r.travel ?? null, num(r.work, null), num(r.sets, null), !!r.light,
-      W.apptsOn(d).map(a => [a.id, a.title, a.start, a.minutes, a.there, a.back, a.job, ...(a.paper ? [a.paper] : [])]), ...(own.some(v => v !== null) || without.length ? [own, without] : []), ...(r.only ? [r.only] : []), ...(num(r.commute, null) !== null ? [r.commute] : [])]);
+      W.apptsOn(d).map(a => [a.id, a.title, a.start, a.minutes, a.there, a.back, a.job, ...(a.paper ? [a.paper] : [])]), ...(own.some(v => v !== null) || without.length ? [own, without] : []), ...(r.only ? [r.only] : []), ...(num(r.commute, null) !== null ? [r.commute] : []),
+      ...(num(r.leave, null) !== null ? [["leave", r.leave]] : []), ...(r.own ? ["own"] : []),
+      ...(num(S.pickup, null) !== null || num(r.pickup, null) !== null ? [[num(r.pickup, null), r.modeThere || "", r.modeBack || ""]] : [])]);
   };
+  W.ways = d => ways(d, W);
   return W;
+}
+
+/* ── the way to work and home ──
+   When somebody picks her up, the car is only there at two times: in the morning, when everybody leaves the house, and at the
+   pick-up time. In between it is public transport.
+     modeBack "car"      chosen for this day: she waits until she gets picked up. "public": nobody comes on this day
+                         (without it the weekdays in waitDays decide)
+     pickup              another pick-up time on this day
+     leave               the time she wants to leave work
+     own                 she has the car herself, so it is there all day                                            */
+function ways(date, W) {
+  const rec = W.days[date] || {}, S = rulesOf(W.S, rec), place = W.place(date), away = place === "office" || place === "else";
+  const usual = rec.own ? null : num(S.pickup, null), pick = rec.own ? null : place === "office" ? num(rec.pickup, usual) : place === "else" && rec.modeBack === "car" ? num(rec.pickup, null) : null, lift = pick !== null || usual !== null;
+  const car = place === "office" ? num(rec.commute, S.commute) : place === "else" ? num(rec.travel, S.commute) : 30, bus = num(rec.commute, num(S.commutePublic, S.commute));
+  const len = mode => mode === "public" && place === "office" ? bus : car, goAt = away ? num(rec.leave, null) : null, both = rec.own ? "car" : null;
+  const back = rec.modeBack || (pick !== null && goAt === null && (S.waitDays || []).includes(dow(date)) ? "car" : undefined);
+  const workBy = m => { const mode = rec.modeThere || both || (lift && S.commuteMode === "car" && m > W.S.outBy + 10 ? "public" : S.commuteMode); return {mode, len: len(mode)}; };
+  /* she can go at minute m. at: when she really leaves. She waits for the car when she chose it for this day, or when she would
+     still be on the bus when it comes */
+  const homeBy = m => {
+    const at = goAt !== null && back !== "car" ? Math.max(m, goAt) : m;
+    if (pick === null) { const mode = back || both || (lift ? "public" : S.commuteMode); return {at, mode, len: len(mode)}; }
+    if (back === "car" || (back !== "public" && (goAt !== null ? at >= pick - 10 : at + bus > pick))) return {at: Math.max(at, pick), mode: "car", len: car, pickup: true};
+    return {at, mode: "public", len: bus};
+  };
+  // from this minute on she doesn't begin anything at work: she wanted to leave, or the car is waiting outside
+  const waits = pick !== null && back !== "public" && (goAt === null || back === "car" || goAt >= pick - 10), stop = Math.min(goAt !== null && back !== "car" ? goAt : 1440, waits ? pick : 1440);
+  return {pick, lift, bus, car, workBy, homeBy, stop};
 }
 
 /* ── one day ──
@@ -283,7 +320,7 @@ function build(date, W, opt = {}) {
   const past = opt.past || [], out = past.slice();
   const holiday = W.holiday(date), off = place === "off";
   const base = place === "office" ? {name: "office", travel: num(rec.commute, S.commute)} : place === "else" ? {name: "else", travel: num(rec.travel, S.commute)} : null;
-  const modeThere = rec.modeThere || S.commuteMode, modeBack = rec.modeBack || S.commuteMode;
+  const {pick, bus, workBy, homeBy, stop} = ways(date, W);
   let t = again ? opt.from : S.wake;
   let loc = again ? opt.loc || "home" : "home";
 
@@ -423,43 +460,66 @@ function build(date, W, opt = {}) {
     if (a.there <= 0) { if (loc === "out") loc = "home"; return; }
     /* where to now? Back to work only if it is worth the way */
     const next = holds[0], end = Math.min(next ? next.h0 : 1440, dinnerDone ? 1440 : S.dinner);
-    const toBase = base && (place === "else" ? jobLeft > 0 || roundsLeft > 0 : jobLeft >= 45) && S.workStretch - stretch >= 45
+    const toBase = base && next && place === "office" && inHouse(next.a) && t + (a.back ?? a.there) <= next.h0 || base && (place === "else" ? jobLeft > 0 || roundsLeft > 0 : jobLeft >= 45) && S.workStretch - stretch >= 45
       && t + (a.back ?? a.there) + 60 + (place === "else" ? base.travel : 0) <= end;
-    const len = a.back ?? (toBase || from === "home" ? a.there : Math.max(a.there, base ? base.travel : a.there));
+    const len = a.back ?? (toBase || from === "home" ? a.there : Math.max(a.there, !base ? 0 : pick !== null && a.modeBack === "public" ? bus : base.travel));
     if (next && t + len + 20 > next.h0) { if (next.h0 > t) wait(next.h0); return; }
     push("travel", len, {to: toBase ? "base" : "home", mode: a.modeBack, appt: a.id, way: "back", where: "way", counts: toBase && a.job && S.travelCounts});
     if (toBase && a.job && S.travelCounts) jobLeft = Math.max(0, jobLeft - len);
     if (len >= 40) { stretch = 0; setsRun = 0; }
     loc = toBase ? "base" : "home"; arrived = !toBase;
   }
-  function goHome() {
-    push("travel", base.travel, {to: "home", mode: modeBack, way: "home", where: "way"});
+  function goHome(w = homeBy(t)) {
+    push("travel", w.len, {to: "home", mode: w.mode, way: "home", where: "way", ...(w.pickup ? {pickup: true} : {})});
     loc = "home"; arrived = true;
-    if (base.travel >= 30) { stretch = 0; setsRun = 0; }
+    if (w.len >= 30) { stretch = 0; setsRun = 0; }
+    // whoever picks her up also cooks, and needs half an hour for it
+    const ready = t + 30;
+    if (w.pickup && S.cook && !dinnerDone && dinnerAt < ready && ready + S.dinnerLen <= windStart + 15 && !(holds[0] && holds[0].h0 < ready + S.dinnerLen)) dinnerAt = ready;
+  }
+  /* she stays at work until somebody picks her up, or until an appointment there: a long break, the rest of the work, the
+     papers, the language */
+  function stayOn(until, why) {
+    const evening = why === "pickup" && pick + base.travel + 30 + S.dinnerLen + 15 + S.language > windStart && !languageDone ? S.language + 10 : 0;   // no room for it later
+    if (stretch >= 180 && (jobLeft >= 5 || roundsLeft > 0) && until - t >= S.longBreak + 15) { push("pause", S.longBreak, {why: "long"}); stretch = 0; setsRun = 0; return; }
+    if (jobLeft >= 5 && until - t >= 15 && S.workStretch - stretch >= 10 && jobBlock(until)) return;
+    if (roundsLeft > 0 && paperSet(until - evening)) return;
+    if (!languageDone && until - t >= S.language + (worked() ? 10 : 0)) {
+      if (worked()) push("pause", 10, {why: "set"});
+      languageDone = true;
+      return void push("language", S.language);
+    }
+    push(until - t < 30 ? "pause" : "free", until - t, {why});
   }
   function atBase(h) {
     const until = h ? h.h0 : 1440;
     if (place === "office") {
-      if (jobLeft >= 5 && S.workStretch - stretch >= 10 && until - t >= 15 && jobBlock(until)) return;
-      if (h && until - t < 2 * base.travel + 45) return wait(until);
-      return goHome();
+      const cap = Math.min(until, stop);
+      if (jobLeft >= 5 && S.workStretch - stretch >= 10 && cap - t >= 15 && jobBlock(cap)) return;
+      const w = homeBy(t);
+      if (w.at - t >= 5 && w.at <= until) return stayOn(w.at, w.pickup ? "pickup" : "short");
+      if (h && (inHouse(h.a) || w.at > t)) return stayOn(until, "short");
+      if (h && until - t < w.len + workBy(until).len + 45) return wait(until);
+      return goHome(w);
     }
     /* somewhere else, like a library: work and papers there, home in time for dinner */
-    const leave = Math.max(t, S.dinner - base.travel - 15), limit = Math.min(until, leave);
+    const leave = Math.max(t, stop < 1440 ? stop : S.dinner - base.travel - 15), limit = Math.min(until, leave);
     if (jobLeft >= 5 && limit - t >= 15) {
       if (S.workStretch - stretch < 10 && limit - t >= S.longBreak + 15) { push("pause", S.longBreak, {why: "long"}); stretch = 0; setsRun = 0; return; }
       if (jobBlock(limit)) return;
     }
     if (roundsLeft > 0 && paperSet(limit)) return;
     if (h && until - t < 2 * base.travel + 45) return wait(until);
+    if (stop < 1440 && stop - t >= 5) return stayOn(Math.min(until, stop), "short");
     goHome();
   }
   function atHome(h) {
     const hold = h ? h.h0 : 1440;
-    if (toBaseLater && !(h && h.a.there === 0 && h.a.start < t + base.travel + 5)) {
+    if (toBaseLater && !(h && h.a.there === 0 && h.a.start < t + workBy(t).len + 5)) {
+      const w = workBy(t);
       toBaseLater = false;
-      if (hold - t >= base.travel + 60) {
-        push("travel", base.travel, {to: "base", mode: modeThere, way: "out", where: "way"});
+      if (hold - t >= w.len + 60) {
+        push("travel", w.len, {to: "base", mode: w.mode, way: "out", where: "way"});
         loc = "base";
         return;
       }
@@ -509,10 +569,10 @@ function build(date, W, opt = {}) {
   } else if (!again || opt.morning) {
     const h = holds[0];
     // straight to the first appointment when the office is not worth it before
-    const straight = h && h.a.there > 0 && (!base || h.h0 < S.outBy + base.travel + 60);
+    const first = workBy(S.outBy), straight = h && h.a.there > 0 && (!base || h.h0 < S.outBy + first.len + 60);
     const leave = straight && h.h0 < S.outBy + 30 ? h.h0 : base && !straight && (jobLeft > 0 || place === "else") ? S.outBy : null;
     // something early at home, or a time she chose herself: then the morning gets shorter, and the shower goes last
-    const must = leave !== null ? leave : h ? h.h0 : 1440, tight = again || leave === null || num(rec.wake, null) !== null, long = l => sum(l, x => x[1]);
+    const must = Math.min(leave ?? 1440, h ? h.h0 : 1440), tight = again || leave === null || num(rec.wake, null) !== null, long = l => sum(l, x => x[1]);
     let list = leave !== null ? MORNING_OUT : MORNING_HOME;
     if (tight) for (const k of ["look", "coffee", "bag", "bath"]) if (long(list) > must - (again ? t : S.wake)) list = list.filter(x => x[0] !== k);
     if (!again) {
@@ -520,11 +580,12 @@ function build(date, W, opt = {}) {
       out.push({id: "sleep-0", kind: "sleep", start: 0, end: t, where: "home"});
     }
     for (const [step, m] of list) push("care", m, {step});
-    const call = h && h.a.there === 0 && h.a.start < S.outBy + (base ? base.travel : 0) + 5;
+    const call = h && h.a.there === 0 && h.a.start < S.outBy + (base ? first.len : 0) + 5;
     if (call && base && (jobLeft > 0 || place === "else")) toBaseLater = true;      // something online first, then the way
     else if (base && !straight && (jobLeft > 0 || place === "else")) {
       if (t < S.outBy) rest(S.outBy, {why: "before"});
-      push("travel", base.travel, {to: "base", mode: modeThere, way: "out", where: "way"});
+      const w = workBy(t);
+      push("travel", w.len, {to: "base", mode: w.mode, way: "out", where: "way"});
       loc = "base";
     }
   } else if (loc === "out" && holds.length && holds[0].h0 - t <= 4 && !opt.to) {
@@ -532,12 +593,13 @@ function build(date, W, opt = {}) {
   } else if (loc === "out") {
     /* she is on her way: back to work if there is still enough of it, else home */
     const back = base && opt.to !== "home" && (opt.to === "base" || jobLeft >= 45);
-    const len = opt.travel !== undefined ? opt.travel : base ? base.travel : 30;
     if (opt.notes) push("notes", S.notes, {appt: opt.notes});
-    if (len > 0) push("travel", len, {to: back ? "base" : "home", mode: opt.mode || modeBack, way: "back", where: "way"});
+    const w = back ? workBy(t) : pick !== null && t < pick - 5 ? {mode: "public", len: bus} : homeBy(t), len = opt.travel !== undefined ? opt.travel : w.len;
+    if (len > 0) push("travel", len, {to: back ? "base" : "home", mode: opt.mode || w.mode, way: "back", where: "way"});
     loc = back ? "base" : "home"; arrived = !back;
   } else if (loc === "home" && opt.to === "base" && base) {
-    push("travel", base.travel, {to: "base", mode: modeThere, way: "out", where: "way"});
+    const w = workBy(t);
+    push("travel", w.len, {to: "base", mode: w.mode, way: "out", where: "way"});
     loc = "base";
   }
 
@@ -690,7 +752,7 @@ function locAt(blocks, now) {
   return b.where === "home" ? "home" : b.where === "way" || b.where === "out" ? "out" : "base";
 }
 
-const Plan = {DEFAULTS, HOLIDAYS, rulesOf, world, build, replan, carryOn, cut, until, delay, pull, skip, locAt, cleanAppt, apptsOn, credit, milestones,
+const Plan = {DEFAULTS, HOLIDAYS, rulesOf, world, ways, build, replan, carryOn, cut, until, delay, pull, skip, locAt, cleanAppt, apptsOn, credit, milestones,
   key, day, add, dow, diff, monday, hm, five, toMin, span, sum, num};
 if (typeof module !== "undefined" && module.exports) module.exports = Plan; else root.Plan = Plan;
 })(typeof self !== "undefined" ? self : this);
